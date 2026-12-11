@@ -1,0 +1,17 @@
+{
+  "name": "netdeck",
+  "productName": "NetDeck",
+  "version": "2.9.13",
+  "description": "NetDeck — real Windows 10/11 x64 network engineering workspace (IP Helper / Npcap / ssh2)",
+  "main": "desktop/main.js",
+  "author": "Netglimmer",
+  "license": "MIT",
+  "scripts": {
+    "test": "node ../build/tests/run-all.js",
+    "lint": "node ../build/lint.js",
+    "build": "python3 ../build/build_release.py"
+  },
+  "dependencies": {
+    "ssh2": "1.17.0"
+  }
+}

@@ -1,0 +1,27 @@
+# Dependencies
+node_modules/
+
+# Build inputs and outputs
+build/cache/
+build/stage/
+build/temp/
+build/tmp/
+build/tools/node-*/
+build/.release-validation-output/
+release/
+
+# Python bytecode
+__pycache__/
+*.pyc
+
+# Local Electron user-data used by test runs
+fresh/
+
+# Local logs and editor files
+*.log
+.DS_Store
+Thumbs.db
+.env
+
+# 视觉基线截图（含实机界面信息，可随时用 ui-shots-297.js 重新生成）
+build/tests/shots-*/

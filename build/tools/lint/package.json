@@ -1,0 +1,9 @@
+{
+  "name": "netdeck-build-lint",
+  "private": true,
+  "description": "Build-time only: ESLint for renderer and desktop scripts.",
+  "devDependencies": {
+    "eslint": "10.14.0",
+    "globals": "17.13.0"
+  }
+}

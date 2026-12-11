@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0d222b"/>
+      <stop offset=".55" stop-color="#0b1a21"/>
+      <stop offset="1" stop-color="#0a1318"/>
+    </linearGradient>
+    <radialGradient id="halo" cx=".5" cy=".46" r=".62">
+      <stop offset="0" stop-color="#2dd4bf" stop-opacity=".14"/>
+      <stop offset=".55" stop-color="#2dd4bf" stop-opacity=".05"/>
+      <stop offset="1" stop-color="#2dd4bf" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#7ef0d4" stop-opacity=".22"/>
+      <stop offset=".35" stop-color="#38bdf8" stop-opacity=".07"/>
+      <stop offset="1" stop-color="#38bdf8" stop-opacity=".12"/>
+    </linearGradient>
+    <linearGradient id="bar" gradientUnits="userSpaceOnUse" x1="292" y1="262" x2="292" y2="762">
+      <stop offset="0" stop-color="#34d399"/>
+      <stop offset=".6" stop-color="#22c4b0"/>
+      <stop offset="1" stop-color="#3b82f6"/>
+    </linearGradient>
+    <linearGradient id="mint" gradientUnits="userSpaceOnUse" x1="292" y1="262" x2="706" y2="332">
+      <stop offset="0" stop-color="#34d399"/>
+      <stop offset=".62" stop-color="#2dd4bf"/>
+      <stop offset="1" stop-color="#22d3ee"/>
+    </linearGradient>
+    <linearGradient id="pulse" gradientUnits="userSpaceOnUse" x1="292" y1="618" x2="768" y2="286">
+      <stop offset="0" stop-color="#2dd4bf"/>
+      <stop offset=".5" stop-color="#22b8e6"/>
+      <stop offset="1" stop-color="#3b82f6"/>
+    </linearGradient>
+    <filter id="soft" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="16"/>
+    </filter>
+    <clipPath id="tileClip"><rect x="0" y="0" width="1024" height="1024" rx="230"/></clipPath>
+  </defs>
+  <g clip-path="url(#tileClip)">
+    <rect width="1024" height="1024" fill="url(#tile)"/>
+    <rect width="1024" height="1024" fill="url(#halo)"/>
+    <g filter="url(#soft)" opacity=".4" fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M292 262 L292 762" stroke="url(#bar)" stroke-width="62"/>
+      <path d="M292 262 L508 556 L640 404" stroke="url(#mint)" stroke-width="62"/>
+      <path d="M640 404 L688 350" stroke="#22d3ee" stroke-width="20"/>
+      <path d="M292 618 L380 512 L508 672 L742 398" stroke="url(#pulse)" stroke-width="62"/>
+      <circle cx="706" cy="332" r="24" stroke="#22d3ee" stroke-width="18"/>
+      <circle cx="768" cy="286" r="34" stroke="#38bdf8" stroke-width="22"/>
+    </g>
+    <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M292 262 L292 762" stroke="url(#bar)" stroke-width="62"/>
+      <path d="M292 262 L508 556 L640 404" stroke="url(#mint)" stroke-width="62"/>
+      <path d="M640 404 L688 350" stroke="#22d3ee" stroke-width="20"/>
+      <path d="M292 618 L380 512 L508 672 L742 398" stroke="url(#pulse)" stroke-width="62"/>
+      <circle cx="706" cy="332" r="24" stroke="#22d3ee" stroke-width="18"/>
+      <circle cx="768" cy="286" r="34" stroke="#38bdf8" stroke-width="22"/>
+    </g>
+  </g>
+  <rect x="1.5" y="1.5" width="1021" height="1021" rx="228.5" fill="none" stroke="url(#rim)" stroke-width="3"/>
+</svg>

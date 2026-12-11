@@ -1,0 +1,8 @@
+{
+  "name": "netdeck-build-tools",
+  "private": true,
+  "description": "Build-time only: patches the Electron executable icon and version resources.",
+  "dependencies": {
+    "resedit": "3.1.0"
+  }
+}

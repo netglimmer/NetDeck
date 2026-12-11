@@ -1,0 +1,8 @@
+{
+  "name": "netdeck-build-asar",
+  "private": true,
+  "description": "Build-time only: packages the renderer and desktop code into app.asar.",
+  "dependencies": {
+    "@electron/asar": "3.4.1"
+  }
+}
