@@ -3,6 +3,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { spawnSync } = require('node:child_process');
 const { test } = require('node:test');
 
 const ROOT = path.resolve(__dirname, '../..');
@@ -130,4 +131,46 @@ test('installer fallback defaults track the shipped package version', () => {
     '兜底 VERSION 必须与 netdeck/package.json 的 ' + manifest.version + ' 一致');
   assert.ok(source.includes('../release/NetDeck-' + manifest.version + '-setup.exe'),
     '兜底 OUTPUT_FILE 必须指向 NetDeck-' + manifest.version + '-setup.exe');
+});
+
+test('shipped icon keeps transparent corners without leaning on ImageMagick', (t) => {
+  /* 图标圆角以前靠 shutil.which('convert') 读 alpha。Windows runner 上
+     C:\Windows\System32\convert.exe 是磁盘格式转换工具，which 先命中它，构建拿不到
+     输出便误报「icon layer 2 corner is not transparent」；Linux 上又恰好有真的
+     ImageMagick，所以这条只在 CI 暴露。现在读数全部走标准库，这里锁三件事：
+     不回退到 which('convert')、随包 .ico 七层圆角确实透明、读数不是摆设。 */
+  const buildScript = fs.readFileSync(path.join(ROOT, 'build/build_release.py'), 'utf8');
+  assert.doesNotMatch(buildScript, /shutil\.which\((['"])convert\1\)/,
+    'build_release.py 不该再用 which("convert") 找 ImageMagick');
+  assert.ok(buildScript.includes('def icon_corner_alpha('), 'build_release.py 必须自带 .ico 圆角读数');
+
+  const probe = [
+    'import json, os, struct, sys, tempfile',
+    "sys.path.insert(0, 'build')",
+    'import build_release as b',
+    "real = b.icon_corner_alpha(b.APP / 'assets' / 'netdeck.ico')",
+    'w = h = 16',
+    "dib = struct.pack('<IiiHHIIiiII', 40, w, h * 2, 1, 32, 0, 0, 0, 0, 0, 0)",
+    'dib += bytes([0, 0, 0, 255]) * (w * h) + bytes(4) * h',
+    "ico = struct.pack('<HHH', 0, 1, 1) + struct.pack('<BBBBHHII', w, h, 0, 0, 1, 32, len(dib), 22) + dib",
+    "tmp = tempfile.NamedTemporaryFile(suffix='.ico', delete=False)",
+    'tmp.write(ico)',
+    'tmp.close()',
+    'try:',
+    '    opaque = b.icon_corner_alpha(b.Path(tmp.name))',
+    'finally:',
+    '    os.unlink(tmp.name)',
+    "print(json.dumps({'real': real, 'opaque': opaque}))",
+  ].join('\n');
+  const proc = spawnSync('python3', ['-c', probe], { cwd: ROOT, encoding: 'utf8' });
+  if (proc.error || proc.status !== 0) {
+    t.skip('python3 unavailable: ' + String(proc.stderr || proc.error || '').trim().slice(0, 160));
+    return;
+  }
+  const reading = JSON.parse(proc.stdout.trim().split('\n').pop());
+  assert.equal(reading.real.length, 7, 'netdeck.ico 必须带 16/24/32/48/64/128/256 七层');
+  reading.real.forEach((alpha, layer) => {
+    assert.ok(alpha <= 0.02, `netdeck.ico 第 ${layer} 层左上角不透明：alpha=${alpha}`);
+  });
+  assert.ok(reading.opaque[0] > 0.02, '全不透明样本必须被判成不透明，否则这条校验形同摆设');
 });

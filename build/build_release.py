@@ -8,11 +8,13 @@ import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
 import uuid
 import zipfile
+import zlib
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -422,6 +424,90 @@ def build_offline_html() -> Path:
     return out
 
 
+def icon_corner_alpha(path: Path) -> list[float]:
+    """逐层读 .ico 左上角 alpha（0=透明，1=不透明），只用标准库。
+
+    ICO 的小尺寸层是 BI_RGB DIB（像素阵列自下而上，后面跟 1bpp AND 掩码），256 层
+    通常是内嵌 PNG。ImageMagick 判透明时掩码与 alpha 通道两个都看，这里保持一致。
+    不借外部图像处理工具，是因为 Windows runner 上 C:\\Windows\\System32\\convert.exe
+    是磁盘格式转换工具，按 PATH 找 convert 会先命中它，校验拿不到输出便误报缺陷。
+    """
+    data = path.read_bytes()
+    _reserved, kind, count = struct.unpack('<HHH', data[:6])
+    if kind != 1 or not count:
+        raise SystemExit(f'not an icon file: {path} (type={kind}, layers={count})')
+    values = []
+    for index in range(count):
+        entry = 6 + index * 16
+        _w, _h, _c, _r, _p, _bpp, size, offset = struct.unpack('<BBBBHHII', data[entry:entry + 16])
+        blob = data[offset:offset + size]
+        values.append(_png_corner_alpha(blob) if blob[:4] == b'\x89PNG' else _dib_corner_alpha(blob))
+    return values
+
+
+def _png_corner_alpha(blob: bytes) -> float:
+    """内嵌 PNG：解 IDAT 后只需还原第一行扫描线。"""
+    pos, idat, width, channels = 8, b'', 0, 4
+    while pos + 12 <= len(blob):
+        length, marker = struct.unpack('>I4s', blob[pos:pos + 8])
+        pos += 8
+        chunk = blob[pos:pos + length]
+        pos += length + 4
+        if marker == b'IHDR':
+            width, _height, depth, color = struct.unpack('>IIBB', chunk[:10])
+            if depth != 8 or color not in (2, 6):
+                raise SystemExit(f'icon PNG layer is not 8-bit RGB/RGBA: depth={depth} color={color}')
+            channels = 4 if color == 6 else 3
+        elif marker == b'IDAT':
+            idat += chunk
+        elif marker == b'IEND':
+            break
+    if not width or channels != 4:
+        return 1.0                            # 无 alpha 通道的 PNG 视为不透明
+    raw = zlib.decompress(idat)
+    line = bytearray(raw[1:1 + width * 4])
+    filter_id = raw[0]
+    if filter_id == 1:                        # Sub：首像素左边按 0
+        for i in range(4, width * 4):
+            line[i] = (line[i] + line[i - 4]) & 255
+    elif filter_id == 3:                      # Average：首行之上按全 0 行
+        for i in range(width * 4):
+            left = line[i - 4] if i >= 4 else 0
+            line[i] = (line[i] + (left >> 1)) & 255
+    elif filter_id == 4:                      # Paeth：b=c=0 时预测值即 a
+        for i in range(width * 4):
+            left = line[i - 4] if i >= 4 else 0
+            line[i] = (line[i] + left) & 255
+    elif filter_id != 0:
+        raise SystemExit(f'icon PNG first scanline filter unsupported: {filter_id}')
+    return line[3] / 255
+
+
+def _dib_corner_alpha(blob: bytes) -> float:
+    """BI_RGB DIB：AND 掩码置位即透明，否则看 32bpp 的 alpha 通道。"""
+    (_size, width, height, _planes, bitcount, compression, _image, _x, _y,
+     colors_used, _colors_important) = struct.unpack('<IiiHHIIiiII', blob[:40])
+    if compression:
+        raise SystemExit(f'icon DIB layer is not BI_RGB: compression={compression}')
+    rows = abs(height)
+    if rows == 2 * width:                     # ICO 把 AND 掩码也算进 biHeight
+        rows //= 2
+    mask_stride = ((width + 31) // 32) * 4
+    if bitcount == 32:
+        pixel_stride, palette = width * 4, 0
+    elif bitcount in (1, 4, 8):
+        pixel_stride = (width * bitcount + 31) // 32 * 4
+        palette = (colors_used or (1 << bitcount)) * 4
+    else:
+        raise SystemExit(f'icon DIB layer has unexpected bit depth: {bitcount}')
+    mask_at = 40 + palette + pixel_stride * rows
+    if blob[mask_at + (rows - 1) * mask_stride] & 0x80:
+        return 0.0
+    if bitcount == 32:
+        return blob[40 + (rows - 1) * pixel_stride + 3] / 255
+    return 1.0
+
+
 def validate() -> None:
     exe = DIST / 'NetDeck.exe'
     app_dir = DIST / 'resources' / 'app'
@@ -515,16 +601,13 @@ def validate() -> None:
         raise SystemExit('installer finish page has no studio link')
     # 图标必须真的带透明圆角，否则 Windows 快捷方式会显示白色方角。
     icon = APP / 'assets' / 'netdeck.ico'
-    if shutil.which('convert'):
-        for layer in ('2', '3', '6'):
-            alpha = subprocess.run(
-                ['convert', f'{icon}[{layer}]', '-alpha', 'extract', '-crop', '1x1+0+0',
-                 '+repage', '-format', '%[fx:mean]', 'info:'],
-                capture_output=True, text=True).stdout.strip()
-            if not alpha or float(alpha) > 0.02:
-                raise SystemExit(f'icon layer {layer} corner is not transparent: alpha={alpha!r}')
-    else:
-        log('ImageMagick not found; skipped icon transparency check')
+    alphas = icon_corner_alpha(icon)
+    if len(alphas) < 7:
+        raise SystemExit(f'icon must carry all 7 sizes (16…256), got {len(alphas)}')
+    opaque = [f'layer {i} alpha={alpha:.3f}' for i, alpha in enumerate(alphas) if alpha > 0.02]
+    if opaque:
+        raise SystemExit('icon corner is not transparent: ' + ', '.join(opaque))
+    log(f'icon corner transparent on all {len(alphas)} layers (max alpha {max(alphas):.3f})')
     log('validated app manifest, JS syntax, engine modules, node_modules and required files')
 
 

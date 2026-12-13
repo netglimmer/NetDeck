@@ -69,7 +69,7 @@ npx electron@45 .
 3. `resedit` 3.x，安装到 `build/tools/resedit/node_modules/resedit`（或设置 `NETDECK_RESEDIT`）
 4. `@electron/asar` 3.4.1，安装到 `build/tools/asar`（或设置 `NETDECK_ASAR`）
 5. NSIS `makensis`（或设置 `NETDECK_MAKENSIS`）
-6. Python 3；可选 ImageMagick（用于图标透明角检查）
+6. Python 3（图标透明角检查由 `build/build_release.py` 自带的标准库读数完成，不需要 ImageMagick；只有重新生成图标时才需要它）
 
 ```bash
 mkdir -p build/cache
