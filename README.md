@@ -5,7 +5,7 @@ NetDeck 是一个面向网络工程师、开发者与极客的 Windows 网络工
 - 桌面运行时：Electron 45
 - 渲染层：原生 HTML / CSS / JavaScript，无前端框架
 - 本机能力：Electron 主进程 + PowerShell 5.1 桥接（Windows）
-- 私有测速协议：NDST1（与 iperf3 不兼容，也不声称兼容），默认端口 15201（此前沿用 iperf3 的 5201）
+- 私有测速协议：NDST1，两端都需运行 NetDeck；默认端口 15201，TCP 与 UDP 同端口分别监听
 
 ## 平台支持
 
@@ -146,14 +146,15 @@ IPOP_APP_DIR="$PWD/netdeck" IPOP_ELECTRON=/path/to/electron \
 
 测速协议是私有的 NDST1：UDP 数据报文为 22 字节大端头（`NDU1` magic + 会话 token + 流号 + 标志 + 序号 +
 发送端墙上时钟）后接零填充，TCP 控制连接是换行分隔的 JSON（每行带 `"v":"NDST1"`），数据连接在第一行之后
-是无长度前缀的裸字节块。默认端口自 2.9.13 起为 **15201**；2.9.12 及更早版本沿用 iperf3 的 5201，
-按端口识别协议的抓包工具会把这段流量误标成 iPerf3，并把序号与时间戳读成“每包 +65536 的假乱序/假丢包”。
+是无长度前缀的裸字节块。默认端口是 **15201**，选它是因为测速流量一旦落在某个已知协议的
+公认端口上（例如 5201），按端口识别协议的抓包工具就会用别人的字段表来读它：序号与时间戳会被读成
+“每包 +65536 的假乱序/假丢包”，看起来像网络问题，其实是解析口径错了。
 
-`build/tools/wireshark/ndst1.lua` 是配套的 Wireshark dissector（只登记端口，不修改内置 iPerf3，不随安装包发布）：
+`build/tools/wireshark/ndst1.lua` 是配套的 Wireshark dissector（只登记自己的端口，不改动任何内置解析器，不随安装包发布）：
 
 ```bash
 tshark -X lua_script:build/tools/wireshark/ndst1.lua -r cap.pcapng -Y ndst1
-# 旧抓包（5201）若仍被 iPerf3 抢占，显式覆盖：
+# 测速跑在别的端口、或该端口已被内置解析器占用时，显式覆盖：
 tshark -X lua_script:build/tools/wireshark/ndst1.lua \
   -d udp.port==5201,ndst1 -d tcp.port==5201,ndst1 -r cap.pcapng
 ```

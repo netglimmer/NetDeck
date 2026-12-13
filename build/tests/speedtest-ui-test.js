@@ -867,7 +867,7 @@ async function main() {
       JSON.stringify(ppsConfig));
 
     /* 链路提示与端口默认值：这一组既核对纯函数（最长前缀匹配、IPv6 保守策略），
-       也核对真实弹窗——旧默认端口 5201 必须被点名，并且能一键改到 15201。 */
+       也核对真实弹窗——端口输入框要保住用户自填的端口，提示里写明默认值。 */
     const linkHint = await evaluate(`(() => {
       const fn = window.NetDeckSpeedtestLinkHint;
       if (!fn) return { missing: true };
@@ -903,8 +903,7 @@ async function main() {
         route,
         tight: fn(tight),
         blind: fn(blind),
-        six: fn(six),
-        defaultPort: window.NetDeckSpeedtestDefaultPort
+        six: fn(six)
       };
     })()`);
     record('链路提示按最长前缀匹配选路（/24 胜过 /16 与默认路由）',
@@ -926,15 +925,11 @@ async function main() {
         linkHint.six.mss === 1220 && linkHint.six.udpPayloadMax === 1232 &&
         linkHint.six.fragmentRisk === false,
       JSON.stringify(linkHint && linkHint.six));
-    record('界面默认端口常量与引擎一致（15201）',
-      !!linkHint && Number(linkHint.defaultPort) === 15201,
-      linkHint && String(linkHint.defaultPort));
-
-    const legacyPort = await evaluate(`(async () => {
+    const portModal = await evaluate(`(async () => {
       const U = window.__U;
       const before = await U.real('speedtest.getState', {});
       const saved = before.ok ? before.data.config : null;
-      const staged = await U.real('speedtest.updateConfig', { port: 5201 });
+      const staged = await U.real('speedtest.updateConfig', { port: 28501 });
       if (!staged.ok) return { step: 'config:' + staged.error };
       await U.real('speedtest.refresh', {});
       const open = document.querySelector('[data-action="speedtest-config"]');
@@ -944,34 +939,30 @@ async function main() {
       const modal = document.querySelector('[data-speedtest-config-modal]');
       const portInput = modal && modal.querySelector('[data-role="speedtest-port"]');
       const warn = modal ? modal.textContent.replace(/\\s+/g, ' ') : '';
-      const fix = modal && modal.querySelector('[data-action="speedtest-default-port"]');
-      if (fix) fix.click();
-      await U.wait(600);
-      const after = await U.real('speedtest.getState', {});
-      const reopened = document.querySelector('[data-speedtest-config-modal]');
-      const afterText = reopened ? reopened.textContent.replace(/\\s+/g, ' ') : '';
       const close = document.querySelector('.overlay [data-action="close-modal"]');
       if (close) close.click();
       await U.wait(300);
       if (saved) await U.real('speedtest.updateConfig', saved);
+      const after = await U.real('speedtest.getState', {});
       return {
         portValue: portInput ? portInput.value : null,
         type: portInput ? portInput.getAttribute('type') : null,
-        legacyWarn: /旧默认端口 5201/.test(warn) && /iperf3/.test(warn),
-        hadFix: !!fix,
-        afterPort: after.ok ? after.data.config.port : null,
-        fixNote: /默认 15201/.test(afterText),
+        placeholder: portInput ? portInput.getAttribute('placeholder') : null,
+        saysDefault: /默认 15201/.test(warn),
+        noLegacyBanner: !/旧默认端口|改用 15201/.test(warn) &&
+          !document.querySelector('[data-action=\"speedtest-default-port\"]'),
+        restoredPort: after.ok ? after.data.config.port : null,
         linkNote: /本机链路/.test(warn) && /MTU \\d+/.test(warn)
       };
     })()`);
-    record('端口停留在旧默认 5201 时弹窗点名 iperf3 冲突并可一键改回 15201',
-      !!legacyPort && legacyPort.portValue === '5201' && legacyPort.type === 'number' &&
-        legacyPort.legacyWarn && legacyPort.hadFix && legacyPort.afterPort === 15201 &&
-        legacyPort.fixNote,
-      JSON.stringify(legacyPort));
+    record('端口输入框保留用户自填端口，提示写明默认 15201 且不再出现旧端口横幅',
+      !!portModal && portModal.portValue === '28501' && portModal.type === 'number' &&
+        portModal.placeholder === '15201' && portModal.saysDefault && portModal.noLegacyBanner &&
+        Number(portModal.restoredPort) !== 28501,
+      JSON.stringify(portModal));
     record('配置弹窗展示本机出接口 MTU 与推算 MSS',
-      !!legacyPort && legacyPort.linkNote,
-      JSON.stringify(legacyPort));
+      !!portModal && portModal.linkNote,
+      JSON.stringify(portModal));
     await shot('/tmp/speedtest-dashboard-result.png');
 
     /* A/B 不走抽出的比较函数：每轮都写 IPOP.state、真实 render，再点击两个 checkbox

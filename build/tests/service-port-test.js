@@ -210,6 +210,12 @@ async function main() {
      探测通过、真实 bind 才失败（被抢占 / 内核态占用）时，旧代码把 Node 原文
      “bind EADDRINUSE 0.0.0.0:67”原样抛出，用户既看不懂也不知道该做什么。 */
   services.portLookup = async () => null;
+  /* 本块要测的是「探测通过、真实 bind 才失败」时的文案翻译，跟端口权限无关。
+     而 probeListen 会真去 bind UDP/67：在非 root 环境（CI runner）里那一步直接
+     EACCES，错误在探测阶段就抛了，压根走不到下面被 stub 的真实启动。所以这里把
+     探测固定为通过，让唯一的失败来源就是真实 bind。 */
+  const originProbe = services.probeListen;
+  services.probeListen = async () => ({ ok: true });
   services.startDhcp = async () => {
     const e = new Error('bind EADDRINUSE 0.0.0.0:67');
     e.code = 'EADDRINUSE';
@@ -221,6 +227,7 @@ async function main() {
   let rawLeak = null;
   try { await services.start('dhcp'); } catch (err) { rawLeak = err; }
   services.startDhcp = originDhcp;
+  services.probeListen = originProbe;
   assert.ok(rawLeak, 'DHCP 真实 bind 失败时启动必须报错');
   assert.ok(!/bind EADDRINUSE/.test(rawLeak.message), '原始 errno 文案不得泄漏给用户：' + rawLeak.message);
   assert.strictEqual(rawLeak.code, 'EADDRINUSE', 'errno 仍要保留给界面配色与排查：' + rawLeak.code);

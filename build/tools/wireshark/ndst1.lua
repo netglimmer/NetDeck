@@ -5,19 +5,19 @@ NDST1 —— NetDeck 带宽测速私有协议 Wireshark dissector
 
 为什么要这个脚本
 ----------------
-NetDeck 的测速流量在 2.9.12 及更早版本默认走 5201，正好是 iperf3 的公认端口。
-Wireshark 按端口挑 dissector，于是真实抓包里出现了两件很“怪”的事：
+Wireshark 按端口挑 dissector。测速流量一旦落在某个已知协议的公认端口上（例如
+5201），报文就会被按别人的字段表读出来，抓包里会冒出两件很“怪”的事：
 
   * UDP 每包都被标 “(Loss or out-of-order delivery)”，序列号每包正好 +65536；
-  * TCP 被解析成 “iPerf3 … State ID: Unknown (0)”。
+  * TCP 被按那个协议的格式解出一堆毫不相干的字段名。
 
 两个现象都不是网络问题，而是字节被按错误的表读：NDST1 的 22 字节 UDP 头里，
-magic 'NDU1' 被当成 iPerf3 的 sec（int('NDU1') = 1313101105），会话 token 被当成
-usec，而 (seq & 0xFFFF) << 16 | float64(sentAt) 的高半字节被当成序列号 —— 因为
+magic 'NDU1' 会被当成对方的秒字段（int('NDU1') = 1313101105），会话 token 被当成
+微秒，而 (seq & 0xFFFF) << 16 | float64(sentAt) 的高半字节被当成序列号 —— 因为
 sentAt 的高位在两次采样之间几乎不变，seq 低 16 位左移 16 位就表现为 +65536 步进。
 
-NetDeck 从 2.9.13 起默认端口改为 15201，不再被 iPerf3 规则命中；旧抓包（5201）
-用下面的用法手动挂上即可。
+NetDeck 测速默认走 15201，不落在任何已知协议的公认端口上；挂在别的端口上的抓包
+（含早期的 5201）用下面的用法手动指定即可。
 
 UDP 数据报文头（22 字节，全大端）
 ---------------------------------
@@ -54,12 +54,12 @@ TCP
   GUI：命令行加 -X lua_script:… 启动，或放进 Lua 插件目录（Help ▸ About Wireshark
   ▸ Folders ▸ Personal Lua Plugins），必要时在 init.lua 里 dofile 本文件。
 
-  旧抓包（5201）：UDP 由启发式按 magic 自动命中；TCP 5201 已由本脚本登记进端口表。
-  若内置 iPerf3 仍然抢占，可显式覆盖：
+  非默认端口的抓包：UDP 由启发式按 magic 自动命中；TCP 5201 已由本脚本登记进端口表。
+  端口仍被内置的其它 dissector 抢占时，可显式覆盖：
     tshark -X lua_script:ndst1.lua -d udp.port==5201,ndst1 -d tcp.port==5201,ndst1 -r cap.pcapng
 
   首选项 ▸ Protocols ▸ NDST1：
-    ndst1.port              额外登记的 TCP 端口，默认 15201（改端口后老抓包设成 5201）
+    ndst1.port              额外登记的 TCP 端口，默认 15201（测速改过端口就填那个端口）
     ndst1.decode_tcp_data   是否把 TCP 里非 JSON 的字节块显示为 NDST1 数据块（默认 true）
 
 已知限制：本脚本按 TCP 段做行切分，不接管 Wireshark 的再组装；当一个段里同时出现
@@ -67,7 +67,7 @@ TCP
 “partial line” 提示），不影响 seq/sentAt 统计。
 
 兼容性：只用 Wireshark 3.2+ 的稳定 Lua API（Proto / ProtoField / DissectorTable /
-register_heuristic / Pref）。不覆盖内置 iPerf3 的 dissector 本体，只登记端口。
+register_heuristic / Pref）。不改动任何内置协议的 dissector 本体，只登记自己的端口。
 --]]
 
 local ndst1 = Proto("ndst1", "NetDeck NDST1 Speed Test")
@@ -126,7 +126,7 @@ ndst1.fields = {
 
 -- ---------------------------------------------------------------- 偏好设置
 ndst1.prefs.port = Pref.uint("NDST1 TCP port", 15201,
-    "额外登记的 TCP 端口；2.9.12 及更早版本的默认端口是 5201（与 iperf3 冲突）")
+    "额外登记的 TCP 端口；默认 15201，测速服务改用其它端口时在这里补一个")
 ndst1.prefs.decode_tcp_data = Pref.bool("Dissect TCP data blocks", true,
     "关闭后，TCP 里非 JSON 的裸字节块只统计长度，不展开 NDST1 data 字段（数据块是全零填充，展开很吃内存）")
 
@@ -393,7 +393,7 @@ end)
 local tcp_table = DissectorTable.get("tcp.port")
 if tcp_table then
     tcp_table:add(tonumber(pref("port", 15201)) or 15201, ndst1)
-    -- 老抓包的默认端口；内置 iPerf3 仍在的话可用 -d tcp.port==5201,ndst1 强制覆盖。
+    -- 早期抓包常落在 5201；被内置 dissector 抢走时用 -d tcp.port==5201,ndst1 强制覆盖。
     tcp_table:add(5201, ndst1)
 end
 

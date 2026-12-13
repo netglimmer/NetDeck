@@ -28,6 +28,8 @@ jobs:
         run: npm ci --no-audit --no-fund
       - name: Install lint tooling
         run: npm ci --prefix build/tools/lint --no-audit --no-fund
+      - name: Install asar tooling
+        run: npm ci --prefix build/tools/asar --no-audit --no-fund
       - name: Lint
         working-directory: netdeck
         run: npm run lint

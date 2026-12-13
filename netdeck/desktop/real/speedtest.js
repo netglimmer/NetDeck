@@ -1,9 +1,9 @@
 'use strict';
-/* NetDeck — 局域网带宽测速（iperf3 口径的本机实现）
+/* NetDeck — 局域网带宽测速（NDST1 私有协议的本机实现）
  *
- * 与 iperf3 的关系：功能与统计口径对齐（TCP 极限带宽 / UDP 丢包与抖动 / 多并发流 /
- * 500ms 窗口速率），但使用 NetDeck 自己的握手报文，不与 iperf3 二进制协议互通 ——
- * 两端都必须是 NetDeck，界面与报告里都按这个前提写。
+ * 统计口径沿用常见测速工具的习惯（TCP 极限带宽 / UDP 丢包与抖动 / 多并发流 /
+ * 500ms 窗口速率），但走 NetDeck 自己的握手报文与数据报格式，两端都必须是
+ * NetDeck，界面与报告里都按这个前提写。
  *
  * 控制通道：TCP，换行分隔的 JSON。数据通道：TCP 裸字节流；UDP 带序号与发送时间戳的
  * 定长数据报。服务端每 500ms 通过控制通道回推一次接收侧速率，客户端因此能同时画出
@@ -26,13 +26,13 @@ const UDP_HEADER = 22;
 /* 接收热路径按字节比魔数用：避免每秒几万次 toString 分配。 */
 const UDP_MAGIC_CODES = [UDP_MAGIC.charCodeAt(0), UDP_MAGIC.charCodeAt(1), UDP_MAGIC.charCodeAt(2), UDP_MAGIC.charCodeAt(3)];
 const UDP_MAX_PAYLOAD = 65507 - UDP_HEADER;
-/* 默认端口从 5201 换成 15201（2.9.13）：5201 是 iperf3 的公认端口，一边跑真
-   iperf3 一边启动测速服务必然 EADDRINUSE；更要紧的是 Wireshark 按端口选
-   dissector，5201 上的 NDST1 流量会被当成 iPerf3 解析——UDP 头的 magic 被读成
+/* 默认端口 15201：常见测速工具的公认端口（5201 一类）容易与本机的其它服务、
+   以及 Windows 的保留端口段撞车；更要紧的是抓包工具按端口选 dissector，落在
+   那些公认端口上的 NDST1 流量会被按别人的格式解析——UDP 头的 magic 被读成
    “sec”、token 被读成 “usec”、seq 的高半字节被读成序列号，于是每包都冒假丢包
-   告警。只改默认值：已存配置里的端口原样保留，跨版本配对靠界面提示填同值。 */
+   告警。用一个不属于任何已知协议的端口，抓包与排障都不会串味。
+   配置里的端口由用户自定，清空即回落到这个默认值。 */
 const DEFAULT_PORT = 15201;
-const LEGACY_DEFAULT_PORT = 5201;
 const TICK_MS = 500;
 const MAX_POINTS = 320;
 const HISTORY_LIMIT = 50;
@@ -60,7 +60,7 @@ const PACING_INTERVAL_MS = 10;
 /* ---------------- 发送管道（极限压测能否跑到线速的关键） ----------------
    TCP：write() 返回 false 只表示 Node 的内部写队列越过高水位，不代表网络堵。
    旧写法每写一块就等一次 drain，等于“路上永远只留一个 64KB 的包”，内核发送缓冲区
-   每隔几毫秒被抽干一次，千兆链路实测只能压到 700 多 Mbps（iperf3 能到 900 多）。
+   每隔几毫秒被抽干一次，千兆链路实测只能压到 700 多 Mbps（成熟工具能到 900 多）。
    现在把可写高水位抬到 4MB，并且只有队列真的堆过这条线才等 drain：
    内核始终有料可发，单流才能贴着链路极限跑；4MB 也限制了内存（8 路满打实算 32MB）。 */
 const TCP_WRITE_HWM = 4 * 1024 * 1024;
@@ -126,7 +126,7 @@ const LIMITS = {
   udpPps: [1, 20000000],
   udpBurst: [1, 256],
   udpWindow: [16, UDP_SEND_WINDOW],
-  /* iperf3 -O：预热秒数，这段时间的区间在报告里标记为 omitted，不计入稳态均值。 */
+  /* 预热秒数：这段时间的区间在报告里标记为 omitted，不计入稳态均值。 */
   omit: [0, 60],
   /* 0 表示不限制；填正数才作为闸门，上限只是防手滑（不会真有人一次压 4096 路）。 */
   maxSessions: [0, MAX_SESSIONS_CEIL]
@@ -482,7 +482,7 @@ class SpeedTest extends EventEmitter {
     this.dataDir = String(opts.dataDir || os.tmpdir());
     this.getStack = typeof opts.getStack === 'function' ? opts.getStack : () => 'both';
     this.logger = typeof opts.logger === 'function' ? opts.logger : () => { };
-    /* iperf3 的 TCP Retr 列：读系统 TCP 重传计数（Linux /proc/net/snmp、Windows 桥接），
+    /* 逐区间的 TCP Retr 列：读系统 TCP 重传计数（Linux /proc/net/snmp、Windows 桥接），
        测试窗口内的增量即本次重传数。取不到时返回 null，界面显示 “-” 而不是假数据。 */
     this.getRetransSegs = typeof opts.getRetransSegs === 'function' ? opts.getRetransSegs : null;
     this.configDir = path.join(this.dataDir, 'speedtest');
@@ -696,7 +696,7 @@ class SpeedTest extends EventEmitter {
       udpBurst: clamp(src.udpBurst || UDP_BURST_PACKETS, LIMITS.udpBurst[0], LIMITS.udpBurst[1]),
       udpWindow: clamp(src.udpWindow || UDP_SEND_WINDOW, LIMITS.udpWindow[0], LIMITS.udpWindow[1]),
       adaptive: src.adaptive !== false,
-      /* iperf3 -O 预热秒数与 -R 反向：默认 0 / false，旧配置行为完全不变。 */
+      /* 预热秒数与反向标记：默认 0 / false，旧配置行为完全不变。 */
       omit: clamp(src.omit || 0, LIMITS.omit[0], LIMITS.omit[1]),
       reverse: src.reverse === true,
       /* 旧配置没有这个字段时默认不限制：客户端数量由测试规模决定，不该由软件设上限。 */
@@ -834,8 +834,8 @@ class SpeedTest extends EventEmitter {
        否则界面显示“已启动”而客户端只能测一种协议。 */
     const udp = dgram.createSocket({ type: udpTypeFor(bind), reuseAddr: false });
     /* 极限压测下服务端每秒要接住近十万个数据报：默认的内核接收缓冲（Windows 上通常
-       只有 64 KB）在一次事件循环卡顿里就会溢出，丢包率直接吃掉十几个百分点。按 iperf3
-       的做法把接收缓冲抬到 8 MB；平台不允许或权限不足时静默退回默认值，不影响启动。 */
+       只有 64 KB）在一次事件循环卡顿里就会溢出，丢包率直接吃掉十几个百分点。按
+       常规做法把接收缓冲抬到 8 MB；平台不允许或权限不足时静默退回默认值，不影响启动。 */
     try { udp.setRecvBufferSize(UDP_RCV_BUFFER, () => { }); } catch { }
     const udpReady = new Promise((resolve, reject) => {
       udp.once('error', reject);
@@ -890,11 +890,8 @@ class SpeedTest extends EventEmitter {
   describeListenError(err, port, bind) {
     const code = err && err.code ? String(err.code) : '';
     if (code === 'EADDRINUSE') {
-      const why = String(port) === String(LEGACY_DEFAULT_PORT)
-        ? '，' + port + ' 还是 iperf3 的默认端口，同机跑过 iperf3 或被 Windows 划入保留端口段都会撞上'
-        : '';
-      return '端口 ' + port + ' 已被其他程序占用（或被本机保留' + why + '）：' +
-        'NetDeck 测速服务从 2.9.13 起默认监听 ' + DEFAULT_PORT + '，改回默认或另选端口即可';
+      return '端口 ' + port + ' 已被其他程序占用（或被本机保留端口段划走）：' +
+        '请另选端口，或清空端口使用默认 ' + DEFAULT_PORT;
     }
     if (code === 'EACCES' || code === 'EPERM') return '没有权限监听 ' + bind + ':' + port + '，请改用 1024 以上的端口或以管理员身份运行';
     if (code === 'EADDRNOTAVAIL') return '本机没有地址 ' + bind + '，请选择本机网卡地址或 0.0.0.0';
@@ -1749,7 +1746,7 @@ class SpeedTest extends EventEmitter {
         deadlineMono: 0,
         finishTimer: null,
         meter: new Meter(),
-        /* iperf3 口径区间报告：每路流的累计字节 + 每个 500ms 窗口的增量行（含 SUM）。 */
+        /* 逐区间控制台报告：每路流的累计字节 + 每个 500ms 窗口的增量行（含 SUM）。 */
         streamBytes: new Array(parallel).fill(0),
         intervals: [],
         /* 累计量与显示用 intervals 分离：长测裁剪尾部行时，测量段均值仍覆盖全程。 */
@@ -1881,10 +1878,7 @@ class SpeedTest extends EventEmitter {
   describeConnectError(err, job) {
     const code = err && err.code ? String(err.code) : '';
     if (code === 'ECONNREFUSED') {
-      const hint = job.port === DEFAULT_PORT
-        ? '；若对端是 2.9.12 或更早版本，它的默认端口是 ' + LEGACY_DEFAULT_PORT + '，请把两端端口填成同值'
-        : '';
-      return '对端 ' + job.host + ':' + job.port + ' 拒绝连接：请确认另一台机器已点击“启动测速服务”' + hint;
+      return '对端 ' + job.host + ':' + job.port + ' 拒绝连接：请确认另一台机器已点击“启动测速服务”，且两端端口填成同值';
     }
     if (code === 'ENOTFOUND') return '无法解析 ' + job.host + '，请改用 IP 地址';
     if (code === 'ETIMEDOUT' || code === 'EHOSTUNREACH' || code === 'ENETUNREACH') return '无法到达 ' + job.host + '：请检查网线、VLAN 与防火墙';
@@ -2422,7 +2416,7 @@ class SpeedTest extends EventEmitter {
     this.jobTimer = setInterval(() => this.clientTick(job), TICK_MS);
   }
 
-  /* ---- iperf3 口径区间报告 ----
+  /* ---- 逐区间控制台报告 ----
      每个统计节拍生成一组行：每路流一行 + 一行 SUM，列含 Interval / Transfer / Bitrate，
      TCP 另带 Retr（系统重传计数增量），预热段（-O）标记 omitted。 */
   beginIntervals(job) {
@@ -2651,7 +2645,7 @@ class SpeedTest extends EventEmitter {
     const submittedPps = job.protocol === 'udp' && seconds > 0
       ? Number((packets / seconds).toFixed(1))
       : null;
-    /* iperf3 -O：预热区间不计入平均。累计量在记录时即更新，长测裁剪显示行不影响均值。 */
+    /* 预热区间不计入平均。累计量在记录时即更新，长测裁剪显示行不影响均值。 */
     const measuredBytes = job.measuredBytes || 0;
     const measuredSecs = job.measuredSeconds || 0;
     const measuredAvgMbps = measuredSecs > 0 ? Number((measuredBytes * 8 / measuredSecs / 1e6).toFixed(2)) : null;
@@ -2697,7 +2691,7 @@ class SpeedTest extends EventEmitter {
       seconds: Number(seconds.toFixed(3)),
       startedAt: job.startedAt,
       finishedAt: Date.now(),
-      /* iperf3 口径：逐区间控制台表、预热秒数、反向标记、TCP 重传计数与测量段平均。 */
+      /* 逐区间控制台表、预热秒数、反向标记、TCP 重传计数与测量段平均都在这组字段里。 */
       omit: job.omit,
       reverse: job.reverse,
       receiverStatsAvailable: job.reverse ? true : !!report,
@@ -3082,9 +3076,8 @@ class SpeedTest extends EventEmitter {
       }
     }
     lines.push('');
-    lines.push('> 说明：测速使用 NetDeck 私有协议（NDST1），不与 iperf3 的二进制协议互通，两端都必须是 NetDeck；');
-    lines.push('> 默认端口 ' + DEFAULT_PORT + '（2.9.13 起；此前沿用 iperf3 的 ' + LEGACY_DEFAULT_PORT + '）。' +
-      '用抓包工具按端口识别时，' + LEGACY_DEFAULT_PORT + ' 上的流量会被误标成 iPerf3 并报假丢包；');
+    lines.push('> 说明：测速使用 NetDeck 私有协议（NDST1），两端都必须是 NetDeck；');
+    lines.push('> 默认端口 ' + DEFAULT_PORT + '，TCP 与 UDP 同端口分别监听；抓包时按该端口识别 NDST1；');
     lines.push('> 限速与收尾等待按单调时钟结算，小数余量跨片累计，建连/握手时间不计入吞吐分母；');
     lines.push('> 字节口径：submitted 是 socket.write/send 提交量；sent 是 UDP 回执确认量（TCP 无逐写回执，记为 write 接受量）；received 是对端实际接收量；');
     lines.push('> 统计为应用层字节数 × 8 ÷ 时间，不含以太网/IP/TCP/UDP 头部开销；容量结论只采用 received，不用 submitted 代替对端吞吐；');
@@ -3135,7 +3128,7 @@ class SpeedTest extends EventEmitter {
 }
 
 module.exports = {
-  SpeedTest, DEFAULT_PORT, LEGACY_DEFAULT_PORT, TICK_MS, UDP_HEADER, mbpsOf,
+  SpeedTest, DEFAULT_PORT, TICK_MS, UDP_HEADER, mbpsOf,
   /* 抓包工具与回归测试要按同一份字节口径解析，不能再抄一遍常量。 */
   PROTOCOL_TAG, UDP_MAGIC, STAMP_CHUNKS
 };

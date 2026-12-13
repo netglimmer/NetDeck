@@ -4539,7 +4539,7 @@ button.lanim-section:hover {
   white-space: nowrap;
 }
 
-/* iperf3 风格逐区间控制台表 */
+/* 逐区间控制台表：每路流一行 + SUM 合计行 */
 .speedtest-intervals { margin-top: 14px; }
 .speedtest-intervals-title {
   font-size: 12px;

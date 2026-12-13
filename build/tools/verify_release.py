@@ -141,26 +141,35 @@ RELEASE_ASSERTIONS: dict[str, list[tuple[str, str, list[str]]]] = {
         ]),
     ],
     '2.9.13': [
-        # 本批由服务端抓包截图引出：5201 正好是 iperf3 的公认端口，Wireshark 按端口挑 dissector，
-        # 于是 UDP 每包被报 “Loss or out-of-order”、序列号每包 +65536、TCP 被标成 iPerf3；
+        # 本批由服务端抓包截图引出：测速流量落在别人的公认端口上时，抓包工具按端口挑
+        # dissector，于是 UDP 每包被报 “Loss or out-of-order”、序列号每包 +65536；
         # 抓包时间轴上的“启动空转”其实是两端系统时钟差。四项修复都必须在包内读得到。
-        ('item2 default speed-test port moved off iperf3 5201', 'desktop/real/speedtest.js', [
+        # 首发没有历史客户端，所以旧默认端口的那套提示与一键改回已经整条撤掉。
+        ('item2 default speed-test port is 15201, no legacy-port constant left', 'desktop/real/speedtest.js', [
             'const DEFAULT_PORT = 15201;',
-            'const LEGACY_DEFAULT_PORT = 5201;',
+            '!const LEGACY_DEFAULT_PORT',
             'if (!Number.isFinite(n) || n <= 0) return DEFAULT_PORT;',
         ]),
         ('item2 cleared port field falls back to the default instead of port 1', 'desktop/real/speedtest.js', [
             'if (input.port !== undefined && input.port !== null) next.port = resolvePort(input.port);',
         ]),
-        ('item2 listener on the legacy 5201 names the iperf3 collision at start', 'desktop/real/speedtest.js', [
-            'const why = String(port) === String(LEGACY_DEFAULT_PORT)',
-            'NetDeck 测速服务从 2.9.13 起默认监听 ',
+        ('item2 port-in-use error names the default port without leaning on any third-party tool', 'desktop/real/speedtest.js', [
+            '请另选端口，或清空端口使用默认',
+            '!iperf',
+            '!LEGACY_DEFAULT_PORT',
         ]),
-        ('item2 renderer takes the new default and keeps the legacy constant separate', 'js/pages3.js', [
+        ('item2 renderer carries the single 15201 default and no legacy-port branch', 'js/pages3.js', [
             'const SPEEDTEST_DEFAULT_PORT = 15201;',
-            'const SPEEDTEST_LEGACY_DEFAULT_PORT = 5201;',
-            'window.NetDeckSpeedtestDefaultPort = SPEEDTEST_DEFAULT_PORT;',
+            '!SPEEDTEST_LEGACY_DEFAULT_PORT',
+            '!speedtest-default-port',
+            '!iperf',
             '!|| 5201',
+        ]),
+        ('item2 renderer drops the incompatibility claim from the summary footer', 'js/pages3.js', [
+            '两端都需运行 NetDeck；默认端口 ',
+            'TCP 与 UDP 同端口分别监听',
+            '!不兼容、无法互通',
+            '!iperf',
         ]),
         ('item1 clock offset is estimated from tick wall stamps', 'desktop/real/speedtest.js', [
             'class ClockOffsetMeter {',
@@ -189,7 +198,7 @@ RELEASE_ASSERTIONS: dict[str, list[tuple[str, str, list[str]]]] = {
             'function speedtestLinkHint(state)',
             "'本机链路 · MTU'",
             "'UDP 分片风险'",
-            'data-action="speedtest-default-port"',
+            '，TCP 与 UDP 同端口分别监听；清空则回到默认，两端填同一个端口。',
         ]),
         ('item3 NDST1 Wireshark dissector ships in the source tree', '@build/tools/wireshark/ndst1.lua', [
             'Proto("ndst1", "NetDeck NDST1 Speed Test")',
@@ -208,15 +217,18 @@ RELEASE_ASSERTIONS: dict[str, list[tuple[str, str, list[str]]]] = {
         ('regression suite registers the NDST1 wire test', '@build/tests/run-all.js', [
             'speedtest-ndst1-wire-test.js',
         ]),
-        ('suite pins the port migration, link passthrough and clock offset', '@build/tests/speedtest-test.js', [
-            'assert.strictEqual(LEGACY_DEFAULT_PORT, 5201',
+        ('suite pins the port defaults, link passthrough and clock offset', '@build/tests/speedtest-test.js', [
+            "assert.strictEqual(legacyCfg.getConfig().port, 28501",
+            "assert.strictEqual(DEFAULT_PORT, 15201",
             'assert.strictEqual(linkSrv.serverLink.mss, 1360',
             '两端系统时钟差约',
         ]),
-        ('UI suite pins the link hint, clock row and legacy-port action', '@build/tests/speedtest-ui-test.js', [
-            'NetDeckSpeedtestDefaultPort',
-            'speedtest-default-port',
+        ('UI suite pins the link hint, clock row and the plain default-port hint', '@build/tests/speedtest-ui-test.js', [
+            "placeholder === '15201'",
+            'noLegacyBanner',
             'UDP 分片风险',
+            '!NetDeckSpeedtestDefaultPort',
+            '!SPEEDTEST_LEGACY_DEFAULT_PORT',
         ]),
     ],
 }

@@ -72,12 +72,22 @@ const ELECTRON = [process.env.IPOP_ELECTRON, '/tmp/el45/electron', '/tmp/el/elec
   .find(file => { try { return fs.statSync(file).isFile(); } catch { return false; } });
 const RUN_UI = process.env.NETDECK_TEST_UI === '1' || (process.env.NETDECK_TEST_UI !== '0' && !!ELECTRON);
 
+/* NetBIOS 名称解析要占用 UDP/137 起应答器，而 1024 以下的端口在受限环境里
+   （CI runner、非 root 用户）bind 直接 EACCES。这是环境权限问题，不是产品行为，
+   跑不了就显式跳过并在日志里说明，别让回归假失败掩盖真正的问题。 */
+const PRIVILEGED_TESTS = ['netbios-resolve-test.js'];
+const CAN_BIND_PRIVILEGED = typeof process.getuid !== 'function' || process.getuid() === 0;
+
 const filters = process.argv.slice(2).filter(Boolean);
 const selected = (process.env.NETDECK_TEST_WINDOWS === '1' ? TESTS.concat(WINDOWS_TESTS) : TESTS)
   .concat(RUN_UI ? UI_TESTS : [])
+  .filter(file => CAN_BIND_PRIVILEGED || !PRIVILEGED_TESTS.includes(file))
   .filter(file => !filters.length || filters.some(name => file.includes(name)));
 if (!RUN_UI && !filters.some(name => name.includes('ui'))) {
   console.log('[skip] ui-smoke-test: no Electron binary (set NETDECK_TEST_UI=1 + IPOP_ELECTRON to require it)');
+}
+if (!CAN_BIND_PRIVILEGED) {
+  console.log('[skip] netbios-resolve-test: UDP/137 需要特权端口（非 root 环境 bind 会 EACCES）');
 }
 
 if (!selected.length) {

@@ -8,7 +8,9 @@ const { test } = require('node:test');
 const ROOT = path.resolve(__dirname, '../..');
 const source = fs.readFileSync(path.join(ROOT, 'build/installer.nsi'), 'utf8');
 const stopScript = fs.readFileSync(path.join(ROOT, 'build/stop_installed_app.ps1'), 'utf8');
-const readOnlyValidator = fs.readFileSync(path.join(ROOT, 'release/windows-293-p0-validation.js'), 'utf8');
+/* 只读验收脚本随仓库发布（早先放在被 gitignore 的 release/ 里，全新克隆时读不到，
+   CI 上这个测试就会因 ENOENT 直接红）。挪到 build/tests/ 下，断言口径不变。 */
+const readOnlyValidator = fs.readFileSync(path.join(__dirname, 'windows-293-p0-validation.js'), 'utf8');
 const install = source.slice(source.indexOf('Section "NetDeck 主程序"'), source.indexOf('Section "Uninstall"'));
 const uninstall = source.slice(source.indexOf('Section "Uninstall"'));
 

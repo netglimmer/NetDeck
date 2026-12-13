@@ -8,7 +8,7 @@ const fs = require('node:fs');
 const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
-const { SpeedTest, UDP_HEADER, DEFAULT_PORT, LEGACY_DEFAULT_PORT } = require('../../netdeck/desktop/real/speedtest');
+const { SpeedTest, UDP_HEADER, DEFAULT_PORT } = require('../../netdeck/desktop/real/speedtest');
 const { Backend } = require('../../netdeck/desktop/real/backend');
 
 let passed = 0;
@@ -506,7 +506,7 @@ async function main() {
   assertRate(fractional.server.mbps, 3, 3, '3 Mbps 接收均值');
   ok('3 Mbps ÷ 3 流（每 10 ms 每流 1250 字节）无取整丢精度');
 
-  /* ---------- 1d) iperf3 逐区间控制台表 + -O 预热剔除 ---------- */
+  /* ---------- 1d) 逐区间控制台表 + 预热段剔除 ---------- */
   cliEvents.done.length = 0;
   await cli.startClient({ host: '127.0.0.1', port, protocol: 'tcp', duration: 3, parallel: 2, mode: 'throttle', bitrate: 1, tcpBlock: 65536, omit: 1 });
   await sleep(4600);
@@ -532,7 +532,7 @@ async function main() {
   assert.ok(sumRows.some(r => !r.omitted), '预热结束后应有计入测量的 SUM 行');
   assert.ok(sumRows.every(r => r.retr === null), '无平台重传计数器时 Retr 应为 null');
   assertRate(iv.measuredAvgMbps, 1, 6, '测量段平均码率（剔除预热）');
-  ok('iperf3 逐区间表：SUM≈各流之和、-O 预热标记、测量段均值剔除预热');
+  ok('逐区间表：SUM≈各流之和、预热段标记、测量段均值剔除预热');
 
   /* ---------- 1e) TCP Retr：注入系统重传计数器，验证窗口增量 ---------- */
   let fakeRetrans = 1000;
@@ -941,7 +941,7 @@ async function main() {
   const md = cli.reportText('md');
   const json = JSON.parse(cli.reportText('json'));
   assert.ok(/平均带宽/.test(md) && /定额限速 1 Mbps/.test(md), 'Markdown 报告要有两端对照与限速说明');
-  assert.ok(/NDST1/.test(md) && /iperf3/.test(md), '报告必须写明私有协议、不与 iperf3 互通');
+  assert.ok(/NDST1/.test(md) && /两端都必须是 NetDeck/.test(md), '报告必须写明私有协议与两端都是 NetDeck');
   assert.ok(/应用层字节/.test(md), '报告要说明统计口径不含链路开销');
   assert.ok(/submitted/.test(md) && /received/.test(md) && /容量结论/.test(md), 'Markdown 要明确提交/实收口径与容量结论边界');
   assert.strictEqual(json.role, 'client');
@@ -1080,18 +1080,17 @@ async function main() {
   assert.ok(activity.indexOf('测速') >= 0, '活动日志要记录测速事件');
   ok('测速启停进入活动日志');
 
-  /* ---------- 默认端口迁移口径 + 链路提示 + 时钟差（2.9.13） ----------
-     口径：只改新装默认，不动已存配置。已经存过 5201 的用户保持 5201，靠界面提示引导，
+  /* ---------- 默认端口口径 + 链路提示 + 时钟差 ----------
+     口径：默认值只管新装，不动已存配置。用户自己填过端口就一直保留，
      绝不做静默迁移——用户的脚本/防火墙规则里可能写死了端口号。 */
   const portDir = path.join(dir, 'port-link');
   fs.mkdirSync(path.join(portDir, 'speedtest'), { recursive: true });
-  fs.writeFileSync(path.join(portDir, 'speedtest', 'config.json'), JSON.stringify({ port: LEGACY_DEFAULT_PORT }), 'utf8');
+  fs.writeFileSync(path.join(portDir, 'speedtest', 'config.json'), JSON.stringify({ port: 28501 }), 'utf8');
   const legacyCfg = new SpeedTest({ dataDir: portDir, logger: () => { } });
-  assert.strictEqual(legacyCfg.getConfig().port, LEGACY_DEFAULT_PORT, '已存配置的 5201 不能被静默改写');
+  assert.strictEqual(legacyCfg.getConfig().port, 28501, '已存配置的端口不能被静默改写');
   const freshCfg = new SpeedTest({ dataDir: path.join(dir, 'port-fresh'), logger: () => { } });
   assert.strictEqual(freshCfg.getConfig().port, DEFAULT_PORT, '新装默认端口必须是 15201');
   assert.strictEqual(DEFAULT_PORT, 15201, '默认端口常量与发布说明一致');
-  assert.strictEqual(LEGACY_DEFAULT_PORT, 5201, '旧默认端口保留用于提示文案');
   freshCfg.updateConfig({ port: '' });
   assert.strictEqual(freshCfg.getConfig().port, DEFAULT_PORT, '清空端口输入框必须回落默认值，而不是写成 1');
   freshCfg.updateConfig({ port: 0 });
@@ -1104,7 +1103,7 @@ async function main() {
   assert.strictEqual(freshCfg.getConfig().port, 25201, '未提供端口字段时保持原值');
   await legacyCfg.dispose();
   await freshCfg.dispose();
-  ok('端口默认值迁移：新装 15201、已存 5201 不动、空值回落默认');
+  ok('端口默认值口径：新装 15201、已存自定义端口不动、空值回落默认');
 
   const linkSrv = new SpeedTest({ dataDir: path.join(dir, 'link-srv'), logger: () => { } });
   const linkCli = new SpeedTest({ dataDir: path.join(dir, 'link-cli'), logger: () => { } });
@@ -1136,7 +1135,7 @@ async function main() {
   assert.ok(/本机链路：出接口 Ethernet · MTU 1400 · 推算 MSS 1360 字节 · UDP 单包上限 1372 字节/.test(linkMarkdown),
     '导出报告要写明本机链路（推算 MSS 与 UDP 上限）');
   assert.ok(/已超出本机出接口 MTU 1400/.test(linkMarkdown), 'MTU 1400 配 1472 块必须报分片警告');
-  assert.ok(/默认端口 15201/.test(linkMarkdown) && /5201/.test(linkMarkdown), '导出报告要交代默认端口变更');
+  assert.ok(/默认端口 15201/.test(linkMarkdown), '导出报告要写明默认端口');
   await linkCli.stopClient().catch(() => { });
   await linkSrv.stopServer();
 

@@ -462,7 +462,7 @@ class Backend extends EventEmitter {
     this.speedTest = new SpeedTestWorkerClient({
       dataDir: this.userData,
       getStack: () => this.ipStack(),
-      /* iperf3 式 Retr 列：取系统级 TCP 重传计数（RetransSegs）的窗口增量。
+      /* 逐区间的 Retr 列：取系统级 TCP 重传计数（RetransSegs）的窗口增量。
          复用遥测已缓存的计数器，避免每个统计节拍在 Windows 上额外拉起 PowerShell；
          取不到时返回 null，界面显示 “-”。 */
       getRetransSegs: () => {

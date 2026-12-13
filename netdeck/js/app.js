@@ -9616,12 +9616,6 @@
         render({ preserveFocus: true });
         refreshSpeedtestConfigModal();
         break;
-      case 'speedtest-default-port':
-        /* 旧默认端口与 iperf3 撞车，界面给一个显式改口入口，不自动改用户的配置。 */
-        speedtestPatchConfig({ port: Number(window.NetDeckSpeedtestDefaultPort) || 15201 });
-        render({ preserveFocus: true });
-        refreshSpeedtestConfigModal();
-        break;
       case 'speedtest-preset':
         /* 点档位即视为要用定额限速：直接把模式一起切过去，避免“点了没反应”的错觉。 */
         speedtestPatchConfig({ mode: 'throttle', bitrate: Number(el.dataset.mbps) || 100 });
@@ -11054,11 +11048,7 @@
     same('端点', endpoint(a), endpoint(b));
     if (Math.abs(Number(a.seconds) - Number(b.seconds)) > 0.5) mismatches.push('实际时长');
     if (mismatches.length) {
-      /* 端点不一致最常见的来源不是测试条件变了，而是跨版本：2.9.13 把默认端口从
-         iperf3 占用的 5201 换成 15201，历史两侧端口不同就会被判成不同端点。 */
-      const portNote = mismatches.includes('端点') && Number(a.port) !== Number(b.port)
-        ? '（端口不同多半是默认值变化：2.9.13 起为 15201，更早版本为 5201）' : '';
-      toast('两条记录条件不同', '不一致项：' + mismatches.join('、') + '。请选择测试条件一致的结果再对比。' + portNote, 'warn');
+      toast('两条记录条件不同', '不一致项：' + mismatches.join('、') + '。请选择测试条件一致的结果再对比。', 'warn');
       return;
     }
     const rate = value => {

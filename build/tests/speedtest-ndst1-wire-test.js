@@ -2,11 +2,11 @@
 /* NDST1 线上格式三方对账：
    引擎实发字节 ↔ 测试内的规范表 ↔ build/tools/wireshark/ndst1.lua 的解析偏移。
 
-   为什么要三方：2.9.12 之前 Wireshark 把我们的流量按 iperf3 解，抓包看起来像“每包
-   丢包 + 序列号 +65536”。修好端口默认值只解决新抓包，旧抓包和别人的工具链要靠这个
-   dissector。dissector 一旦和引擎写出顺序失配，就会安静地产出错误字段——比不解析更
-   糟。所以这里既做静态偏移对账，也把真实跑出来的字节喂进 Lua 桩里解一遍，和 Node
-   自己的解码逐项比对。
+   为什么要三方：测速流量落在别人的公认端口上时，抓包工具会按那个协议的字段表来读，
+   看起来就像“每包丢包 + 序列号 +65536”。换默认端口只解决新抓包，挂在其它端口上的
+   流量和别人的工具链要靠这个 dissector。dissector 一旦与引擎的写出顺序失配，就会
+   安静地产出错误字段——比不解析更糟。所以这里既做静态偏移对账，也把真实跑出来的
+   字节喂进 Lua 桩里解一遍，和 Node 自己的解码逐项比对。
 
    回环节奏：TCP 1 Mbps / UDP 1 Mbps，两个 2 秒任务，绝不跑满速。没有 Lua 解释器时
    只跳过“真跑 dissector”一段，静态对账仍然执行。 */
@@ -19,7 +19,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const {
-  SpeedTest, DEFAULT_PORT, LEGACY_DEFAULT_PORT, PROTOCOL_TAG, UDP_MAGIC, UDP_HEADER, STAMP_CHUNKS
+  SpeedTest, DEFAULT_PORT, PROTOCOL_TAG, UDP_MAGIC, UDP_HEADER, STAMP_CHUNKS
 } = require('../../netdeck/desktop/real/speedtest');
 
 const ROOT = path.resolve(__dirname, '../..');
@@ -168,7 +168,6 @@ async function main() {
 
   /* ---------- 1. 引擎侧写出顺序（源码契约） ---------- */
   assert.strictEqual(DEFAULT_PORT, 15201, '引擎默认端口必须是 15201');
-  assert.strictEqual(LEGACY_DEFAULT_PORT, 5201, '必须保留 5201 作为旧默认端口常量');
   assert.strictEqual(UDP_MAGIC, 'NDU1');
   assert.strictEqual(PROTOCOL_TAG, 'NDST1');
   assert.strictEqual(UDP_HEADER, 22);
@@ -212,7 +211,7 @@ async function main() {
   assert.ok(luaSource.includes('local UDP_MAGIC = "NDU1"'), 'ndst1.lua 的 magic 常量必须与引擎一致');
   assert.ok(luaSource.includes('local UDP_HEADER = 22'), 'ndst1.lua 的头长度常量必须与引擎一致');
   assert.ok(luaSource.includes('15201'), 'ndst1.lua 默认端口必须跟随新默认值');
-  assert.ok(luaSource.includes('5201'), 'ndst1.lua 仍要能解旧抓包的 5201');
+  assert.ok(luaSource.includes('5201'), 'ndst1.lua 仍要能解早期落在 5201 的抓包');
   assert.ok(!/pinfo\.protocol/.test(luaSource), 'ndst1.lua 不能用 pinfo.protocol（Lua API 里它不是字符串）');
   assert.ok(!/add_expert_info/.test(luaSource), 'ndst1.lua 不用 add_expert_info，避免版本间签名差异');
   ok('ndst1.lua 的 UDP 偏移与规范表一致，且未使用不稳定的 Lua API');
@@ -297,7 +296,7 @@ async function main() {
   const tokens = new Set(datagrams.map(row => row.token));
   assert.strictEqual(tokens.size, 1, '同一会话内 token 必须恒定');
   const token = [...tokens][0];
-  assert.ok(token > 0, 'token 不能为 0（0 会让 iPerf3 风格的 0/0 时间戳看起来像异常）');
+  assert.ok(token > 0, 'token 不能为 0（0 会让头部看起来像未初始化的空时间戳）');
   const markers = datagrams.filter(row => (row.flags & UDP_FLAG_END) !== 0);
   const datas = datagrams.filter(row => (row.flags & UDP_FLAG_END) === 0);
   assert.ok(markers.length >= 2, '两条并发流都应发出结束标记');
@@ -454,7 +453,7 @@ async function main() {
     }
     assert.ok(udpChecked > 20, 'UDP 记录交叉验证数量过少：' + udpChecked);
     assert.ok(ports.includes('tcp.port/15201'), 'dissector 必须登记新默认端口，实际 ' + ports.join(','));
-    assert.ok(ports.includes('tcp.port/5201'), 'dissector 必须兼容旧默认端口，实际 ' + ports.join(','));
+    assert.ok(ports.includes('tcp.port/5201'), 'dissector 必须兼容早期抓包的 5201，实际 ' + ports.join(','));
     assert.strictEqual(prefs.port, String(DEFAULT_PORT), 'ndst1.port 偏好默认值必须跟随引擎默认端口');
     ok('dissector 用真实字节解出 ' + udpChecked + ' 个 UDP 记录 + ' + (records.size - udpChecked) + ' 个 TCP 记录，字段与 Node 解码一致');
   }

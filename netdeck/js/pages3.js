@@ -2457,7 +2457,7 @@
   }
 
   /* 结果摘要：页面结果卡和报告弹窗共用同一套结构与文案，避免两处口径打架。 */
-  /* iperf3 风格的逐区间控制台表：每条流一行 + 合计 SUM 行，
+  /* 逐区间控制台表：每条流一行 + 合计 SUM 行，
      TCP 末列给重传 Retr（取不到显示 “-”），预热（-O）区间整行淡化并标注。 */
   function speedtestIntervalTable(report) {
     const rows = Array.isArray(report.intervals) ? report.intervals : [];
@@ -2719,7 +2719,6 @@
      顶到 MTU——只有本机路由表与网卡快照知道，测速引擎既拿不到也不该为它拉子进程。
      渲染层已经握着这两份缓存，就在这里算一次；算不出来的部分一律标“推算”。 */
   const SPEEDTEST_DEFAULT_PORT = 15201;
-  const SPEEDTEST_LEGACY_DEFAULT_PORT = 5201;
 
   /* 界面显示端口只认这一个口径：配置里 0 或空表示“没填过”，落回默认端口。 */
   function speedtestPortValue(value) {
@@ -2858,7 +2857,6 @@
   window.NetDeckSpeedtestSummary = speedtestSummaryHtml;
   /* 回归测试与主进程都要按同一口径读链路提示，避免各写一份匹配逻辑。 */
   window.NetDeckSpeedtestLinkHint = speedtestLinkHint;
-  window.NetDeckSpeedtestDefaultPort = SPEEDTEST_DEFAULT_PORT;
 
   /* 测速页与配置弹窗共用的一份配置口径：角色、协议、节奏、会话上限都从这里派生，
      避免页面摘要和弹窗里的字段读两份状态、说出互相矛盾的配置。 */
@@ -3006,12 +3004,8 @@
             '<div class="help-text" style="margin-top:5px">对端需已启动 NetDeck 测速服务；支持 IPv4 与 IPv6 地址。</div></div>') +
         '<div class="field"><label class="label">' + (role === 'server' ? '监听端口' : '目标端口') + '</label>' +
           '<div class="input-suffix"><input class="input mono" data-role="speedtest-port" type="number" min="1" max="65535" inputmode="numeric" placeholder="' + SPEEDTEST_DEFAULT_PORT + '" value="' + esc(speedtestPortValue(cfg.port)) + '"><span class="suffix">TCP+UDP</span></div>' +
-          (Number(cfg.port) === SPEEDTEST_LEGACY_DEFAULT_PORT
-            ? '<div class="help-text" style="margin-top:5px">' + icon('alert') + '<span>当前仍是旧默认端口 ' + SPEEDTEST_LEGACY_DEFAULT_PORT +
-              '：它是 iperf3 的公认端口，同机跑 iperf3 会抢端口，Wireshark 也会把这里的流量误标成 iPerf3 并报假丢包。' +
-              '新装默认已改为 ' + SPEEDTEST_DEFAULT_PORT + '，两端填同一个端口即可。<button class="btn link" data-action="speedtest-default-port">改用 ' + SPEEDTEST_DEFAULT_PORT + '</button></span></div>'
-            : '<div class="help-text" style="margin-top:5px">默认 ' + SPEEDTEST_DEFAULT_PORT +
-              '（2.9.13 起；此前为 iperf3 占用的 ' + SPEEDTEST_LEGACY_DEFAULT_PORT + '），TCP 与 UDP 同端口分别监听；清空则回到默认。</div>') +
+          '<div class="help-text" style="margin-top:5px">默认 ' + SPEEDTEST_DEFAULT_PORT +
+            '，TCP 与 UDP 同端口分别监听；清空则回到默认，两端填同一个端口。</div>' +
           '</div>' +
         '<div class="field span-full"><label class="label">本机链路</label>' +
           '<div class="mini-note">' + icon(linkWarn ? 'alert' : 'info') + '<span>' + esc(linkText) +
@@ -3041,17 +3035,17 @@
             ? (ppsMode ? '' : rateFields) + udpFields
             : rateFields) +
           '<div class="divider" style="margin:16px 0"></div>' +
-          '<div class="fieldset-title"><span class="num-tag">03</span>iperf3 选项 <span class="muted" style="font-weight:400;text-transform:none;letter-spacing:0">· 预热剔除与反向打流</span></div>' +
+          '<div class="fieldset-title"><span class="num-tag">03</span>预热与反向 <span class="muted" style="font-weight:400;text-transform:none;letter-spacing:0">· 预热剔除与反向打流</span></div>' +
           '<div class="form-grid" style="margin-top:10px">' +
-            '<div class="field"><label class="label">预热时长 (-O)</label>' +
+            '<div class="field"><label class="label">预热时长</label>' +
               '<div class="input-suffix"><input class="input mono" data-role="speedtest-omit" value="' + esc(Number(cfg.omit) || 0) + '" inputmode="numeric" autocomplete="off" spellcheck="false"><span class="suffix">秒</span></div>' +
-              '<div class="help-text" style="margin-top:5px">前 N 秒的区间标记为预热、不计入平均码率（对应 iperf3 -O）；填 0 表示不预热。</div></div>' +
-            '<div class="field"><label class="label">反向测速 (-R)</label>' +
+              '<div class="help-text" style="margin-top:5px">前 N 秒的区间标记为预热、不计入平均码率；填 0 表示不预热。</div></div>' +
+            '<div class="field"><label class="label">反向测速</label>' +
               '<button class="btn ' + (cfg.reverse === true ? 'primary' : '') + ' block" style="margin-top:2px" data-action="speedtest-reverse"' + (protocol === 'udp' ? ' disabled' : '') + '>' +
                 (cfg.reverse === true ? '已开启 · 服务端发送' : '关闭 · 客户端发送') + '</button>' +
               '<div class="help-text" style="margin-top:5px">' + (protocol === 'udp'
                 ? 'UDP 暂不支持反向，请切换到 TCP 后再开启。'
-                : '开启后由服务端泵出数据、本机只接收计数，对应 iperf3 -R。') + '</div></div>' +
+                : '开启后由服务端泵出数据、本机只接收计数，用于看接收侧的表现。') + '</div></div>' +
           '</div>'
         : '<div class="divider" style="margin:16px 0"></div>' +
           '<div class="fieldset-title"><span class="num-tag">02</span>会话容量 <span class="muted" style="font-weight:400;text-transform:none;letter-spacing:0">· 多客户端并发</span></div>' +
@@ -3631,7 +3625,7 @@
             '<div class="empty-title">还没有测试结果</div>' +
             '<div class="empty-text">开始一次测速后，这里会用大号读数、目标 / 提交 / 回执 / 实收对照条和结论说明直接告诉你好不好，不用自己算。</div></div>') +
         '</div>' +
-        '<div class="card-foot"><span>NetDeck 私有测速协议（NDST1），与 iperf3 不兼容、无法互通；默认端口 ' + SPEEDTEST_DEFAULT_PORT + '（2.9.13 起，此前沿用 iperf3 的 ' + SPEEDTEST_LEGACY_DEFAULT_PORT + '）</span>' +
+        '<div class="card-foot"><span>NetDeck 私有测速协议（NDST1），两端都需运行 NetDeck；默认端口 ' + SPEEDTEST_DEFAULT_PORT + '，TCP 与 UDP 同端口分别监听</span>' +
           '<span class="mono">应用层字节，不含链路开销</span></div>' +
       '</div>' +
 
