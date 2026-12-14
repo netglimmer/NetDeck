@@ -78,5 +78,59 @@ check('背景模糊变量仍定义（瞬态层复用）', () => {
   assert.ok(/--glass-blur-veil:/.test(CSS), '--glass-blur-veil 缺失');
 });
 
+/* 深色模式下拉框发白：展开的 option 列表由浏览器自绘，控件背景是半透明玻璃时
+   Chromium 退回系统 field 色（白），而 option 文字仍继承浅色 --text，读不出来。
+   这里锁死「两套主题都有实色 --field-solid，且 select/option 规则只引用它」，
+   并额外锁住聚焦态——下拉框正是被点开（获得焦点）的那一刻才会发白。 */
+check('下拉控件与选项列表使用实色底（深色模式不再发白）', () => {
+  const dark = /html\[data-theme="dark"\]\s*\{([\s\S]*?)\n\}/.exec(CSS);
+  const light = /html\[data-theme="light"\]\s*\{([\s\S]*?)\n\}/.exec(CSS);
+  assert.ok(dark && light, '主题变量块未找到');
+  const solid = (block) => {
+    const m = /--field-solid:\s*([^;]+);/.exec(block);
+    assert.ok(m, '--field-solid 未定义');
+    assert.ok(/^#[0-9a-f]{3,8}$/i.test(m[1].trim()), '--field-solid 必须是实色，取值=' + m[1].trim());
+    return m[1].trim();
+  };
+  const darkValue = solid(dark[1]);
+  const lightValue = solid(light[1]);
+  assert.notStrictEqual(darkValue, lightValue, '两套主题的 --field-solid 取值相同');
+
+  /* 从"钉实色底"那条规则本身取选择器列表，而不是写死一条长串——这样改排版不会误报，
+     少写一个选择器会真的失败。聚焦态那一组是关键：.select:focus 的权重 (0,2,0) 压过
+     select.select (0,1,1)，而下拉框恰恰是在被点开（获得焦点）的那一刻退回系统 field 色，
+     只有 select.select:focus (0,2,1) 能把它按回实色。 */
+  const flat = CSS.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\s+/g, ' ');
+  const rules = [...flat.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+    .map((m) => ({ sel: m[1].trim(), body: m[2] }));
+  const control = rules.find((r) => /(^|,)\s*select\s*(,|$)/.test(r.sel)
+    && /background-color:\s*var\(--field-solid\)/.test(r.body));
+  assert.ok(control, 'select 控件未钉实色底');
+  const selectors = control.sel.split(',').map((s) => s.trim());
+  for (const need of ['select', 'select.input', 'select.select',
+    'select:focus', 'select.input:focus', 'select.select:focus']) {
+    assert.ok(selectors.includes(need), '实色规则缺少选择器 ' + need + '（聚焦态会被 .select:focus 盖掉）');
+  }
+  const options = rules.find((r) => r.sel === 'select option, select optgroup');
+  assert.ok(options, 'option 规则缺失');
+  assert.ok(/background:\s*var\(--field-solid\)/.test(options.body), 'option 未钉实色底');
+  assert.ok(/color:\s*var\(--text\)/.test(options.body), 'option 未跟随主题文字色');
+  assert.ok(!/rgba\(/.test(control.body + options.body), '下拉底色规则仍出现半透明色');
+  /* 输入框的玻璃质感是设计意图，聚焦时仍然抬亮；实色只钉在 select 上。 */
+  const raised = rules.find((r) => /(^|,)\s*\.input:focus\s*(,|$)/.test(r.sel));
+  assert.ok(raised && /background:\s*var\(--panel-raised\)/.test(raised.body), '输入框聚焦抬亮被误删');
+});
+
+/* 同一处缺陷的第二个现场：HTTP 共享页的样式写在 http-share.js 的 SHARE_CSS 里，
+   控件背景同样是半透明玻璃。这里静态锁住它的实色下拉底，避免改共享页 UI 时回潮。 */
+check('共享页样式同样给下拉框实色底', () => {
+  const src = fs.readFileSync(path.resolve(__dirname, '../../netdeck/desktop/real/http-share.js'), 'utf8');
+  const defs = [...src.matchAll(/--field-solid:\s*(#[0-9a-f]{3,8})/gi)].map(m => m[1]);
+  assert.strictEqual(defs.length, 2, '--field-solid 定义数=' + defs.length + ' 期望 2（浅色 + 深色）');
+  assert.notStrictEqual(defs[0].toLowerCase(), defs[1].toLowerCase(), '两套主题的 --field-solid 取值相同');
+  assert.ok(/select\{background-color:var\(--field-solid\)\}/.test(src), 'select 控件未钉实色底');
+  assert.ok(/select option,select optgroup\{background:var\(--field-solid\)/.test(src), 'option 未钉实色底');
+});
+
 console.log(failed ? 'CSS_COST_RESULTS failed=' + failed : 'CSS_COST_RESULTS failed=0');
 process.exit(failed ? 1 : 0);

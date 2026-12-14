@@ -1,7 +1,7 @@
 {
   "name": "netdeck",
   "productName": "NetDeck",
-  "version": "2.9.13",
+  "version": "2.9.14",
   "description": "NetDeck — real Windows 10/11 x64 network engineering workspace (IP Helper / Npcap / ssh2)",
   "main": "desktop/main.js",
   "author": "Netglimmer",

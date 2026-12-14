@@ -40,6 +40,8 @@ html[data-theme="dark"] {
   --panel: rgba(6,10,16,.34);
   --panel-soft: rgba(255,255,255,.05);
   --panel-raised: rgba(255,255,255,.17);
+  /* 下拉列表由浏览器自绘，必须给它实色，理由见下方 select option 那段注释。 */
+  --field-solid: #1b232c;
   --surface-2: var(--panel-soft);
   --surface-3: var(--panel-raised);
   --badge-accent: #086e63;
@@ -102,6 +104,8 @@ html[data-theme="light"] {
   --panel: rgba(255,255,255,.5);
   --panel-soft: rgba(255,255,255,.5);
   --panel-raised: rgba(255,255,255,.72);
+  /* 同深色主题：下拉列表要实色底。 */
+  --field-solid: #ffffff;
   --surface-2: var(--panel-soft);
   --surface-3: var(--panel-raised);
   --badge-accent: #0c6f63;
@@ -971,6 +975,23 @@ kbd {
   background-repeat: no-repeat;
   background-position: right 10px center;
   cursor: pointer;
+}
+/* 展开的选项列表是浏览器自己画的，它需要一个不透明底色：Chromium 在 field 背景是
+   半透明玻璃时退回系统 field 色（白），于是深色模式下每个下拉框展开都是一块白板，
+   而 option 文字仍继承 var(--text) 的浅色，几乎读不出来。这里把控件与 option/optgroup
+   一起钉成 --field-solid 实色（取值就是玻璃叠完后的观感，控件外观不变），玻璃质感
+   仍留给输入框、卡片与弹层。select.input / select.select 两个复合选择器是为了压过
+   上面 .input、.select 的 background 简写（0,1,1 > 0,1,0）。
+   :focus 那一组同理且更关键：.select:focus（0,2,0）的 background 简写会盖掉
+   select.select（0,1,1），而下拉框恰恰是在被点开（获得焦点）的那一刻发白，所以
+   必须用 select.select:focus（0,2,1）把它按回去。聚焦反馈仍由 accent 描边与
+   accent-soft 光圈提供，不依赖底色变化。 */
+select, select.input, select.select,
+select:focus, select.input:focus, select.select:focus { background-color: var(--field-solid); }
+select option, select optgroup { background: var(--field-solid); color: var(--text); }
+select option:checked, select option:focus {
+  background: color-mix(in srgb, var(--accent) 26%, var(--field-solid));
+  color: var(--text);
 }
 .input-group { display: flex; align-items: center; gap: 8px; }
 .input-group .input { flex: 1; }

@@ -364,6 +364,8 @@ function shareLogoUri(config) {
 const SHARE_CSS = [
   ':root{--bg:#e8f8f6;--bg-deep:#d5eaf5;--panel:rgba(238,252,252,.32);--panel-2:rgba(255,255,255,.20);',
   '--glass:rgba(255,255,255,.48);--glass-edge:rgba(255,255,255,.86);--control-bg:rgba(255,255,255,.42);',
+  /* 下拉列表要实色底：半透明 control-bg 会让浏览器退回系统 field 色，深色模式下白底配浅字读不出。 */
+  '--field-solid:#ffffff;',
   '--table:rgba(255,255,255,.24);--table-deep:rgba(255,255,255,.09);',
   '--cloud-peach:rgba(255,184,145,.68);--cloud-cyan:rgba(108,224,214,.62);--cloud-blue:rgba(142,196,250,.58);',
   '--card-shadow:0 30px 80px rgba(54,94,113,.20),0 8px 24px rgba(54,94,113,.08);',
@@ -376,7 +378,7 @@ const SHARE_CSS = [
   '--mono:"Cascadia Mono","JetBrains Mono",ui-monospace,Consolas,monospace}',
   '@media (prefers-color-scheme:dark){:root{--bg:#0c151b;--bg-deep:#081016;--panel:rgba(255,255,255,.06);' +
   '--panel-2:rgba(255,255,255,.035);--glass:rgba(255,255,255,.09);--glass-edge:rgba(255,255,255,.19);' +
-  '--control-bg:rgba(255,255,255,.065);--table:rgba(255,255,255,.055);--table-deep:rgba(255,255,255,.025);' +
+  '--control-bg:rgba(255,255,255,.065);--field-solid:#16212b;--table:rgba(255,255,255,.055);--table-deep:rgba(255,255,255,.025);' +
   '--cloud-peach:rgba(251,146,60,.12);--cloud-cyan:rgba(45,212,191,.11);' +
   '--cloud-blue:rgba(96,165,250,.14);--card-shadow:0 30px 80px rgba(0,0,0,.34);' +
   '--line:rgba(255,255,255,.13);--line-soft:rgba(255,255,255,.07);--fg:#eaf1f8;--muted:#93a2b4;' +
@@ -437,6 +439,12 @@ const SHARE_CSS = [
   'button,.btn,input,select,textarea{font:inherit;color:var(--fg);background:var(--control-bg);' +
     'border:1px solid var(--line);border-radius:10px;padding:7px 12px}',
   'input::placeholder{color:var(--muted)}',
+  /* select 控件本体也钉成实色：半透明 control-bg 下浏览器会退回系统 field 色，
+     深色模式里控件会比卡片更亮、像一块灰斑。放在合并规则之后，同权重后者胜出。 */
+  'select{background-color:var(--field-solid)}',
+  'select option,select optgroup{background:var(--field-solid);color:var(--fg)}',
+  'select option:checked{background:var(--field-solid);' +
+    'background:color-mix(in srgb,var(--accent) 26%,var(--field-solid))}',
   'button,.btn{cursor:pointer;text-decoration:none;white-space:nowrap;transition:border-color .15s,color .15s,background .15s}',
   'button:hover,.btn:hover{border-color:var(--accent);color:var(--accent)}',
   'button:disabled{opacity:.45;cursor:not-allowed}',

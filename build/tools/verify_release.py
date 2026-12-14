@@ -35,6 +35,7 @@ BRIDGE_SCRIPTS = ('system.ps1', 'capture.ps1', 'serial.ps1', 'hostinfo.ps1', 'tr
 INSPECTED = (
     'package.json', 'index.html', 'js/app.js', 'js/pages3.js', 'js/ops.js', 'styles.css',
     'desktop/real/backend.js', 'desktop/real/lan-im.js', 'desktop/real/services.js',
+    'desktop/real/http-share.js',
     'desktop/real/diagnosis.js', 'desktop/real/lan/identity.js',
     'desktop/real/lan/transfer/manager.js', 'desktop/real/speedtest.js',
 )
@@ -229,6 +230,39 @@ RELEASE_ASSERTIONS: dict[str, list[tuple[str, str, list[str]]]] = {
             'UDP 分片风险',
             '!NetDeckSpeedtestDefaultPort',
             '!SPEEDTEST_LEGACY_DEFAULT_PORT',
+        ]),
+    ],
+    '2.9.14': [
+        # 深色模式下拉框发白：控件与 option 的半透明玻璃底会让 Chromium 退回系统
+        # field / menu-field 色，展开就是一块白板配浅色文字。两套主题都要实色，
+        # 桌面样式与共享页样式（内联在 http-share.js 里）两个现场都得在包内读得到。
+        # 实色规则必须自带 :focus 那一组——.select:focus (0,2,0) 压过 select.select
+        # (0,1,1)，而下拉框恰恰是在被点开的那一刻发白（Windows 实机第一轮量到的就是它）。
+        ('dropdown control and option list are pinned to an opaque field colour', 'styles.css', [
+            '--field-solid: #1b232c;',
+            '--field-solid: #ffffff;',
+            'select, select.input, select.select,',
+            'select:focus, select.input:focus, select.select:focus { background-color: var(--field-solid); }',
+            'select option, select optgroup { background: var(--field-solid); color: var(--text); }',
+            'background: color-mix(in srgb, var(--accent) 26%, var(--field-solid));',
+            '!select option, select optgroup { background: var(--panel-soft)',
+        ]),
+        ('share page stylesheet carries the same opaque dropdown fix', 'desktop/real/http-share.js', [
+            '--field-solid:#ffffff;',
+            '--field-solid:#16212b;',
+            'select{background-color:var(--field-solid)}',
+            'select option,select optgroup{background:var(--field-solid);color:var(--fg)}',
+            'select option:checked{background:var(--field-solid);',
+        ]),
+        ('CSS gate holds both sites so the glass background cannot come back', '@build/tests/css-cost-test.js', [
+            '下拉控件与选项列表使用实色底（深色模式不再发白）',
+            '共享页样式同样给下拉框实色底',
+            "'select:focus', 'select.input:focus', 'select.select:focus'",
+            r'/--field-solid:\s*(#[0-9a-f]{3,8})/gi',
+            r'--field-solid:\s*([^;]+);',
+        ]),
+        ('regression suite still registers the CSS gate', '@build/tests/run-all.js', [
+            'css-cost-test.js',
         ]),
     ],
 }
