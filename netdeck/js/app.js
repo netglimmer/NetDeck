@@ -2898,22 +2898,72 @@
     else if (state.capture) renderNav();
   }
 
+  /* 焦点身份要唯一，否则重绘就会抢焦点：服务页每个配置控件都是 data-role="svc-field"，
+     只按 role 找回必然塌到第一个（共享目录），于是「监听端口」一遇到重绘就被跳走。
+     这里按 id → data 属性组合 → 同属性组合内的序号 → 字段序列号四级兜底定位；
+     实在认不出的控件宁可放弃还原，也绝不 focus 到别的框上。 */
+  const FOCUS_ATTR_KEYS = ['data-role', 'data-field', 'data-id', 'data-index', 'data-ufield',
+    'data-kind', 'data-key', 'data-right', 'data-action'];
+  const FOCUS_FIELDS = 'input:not([type=hidden]), select, textarea';
+
+  function focusQuote(value) {
+    return String(value).replace(/["\\]/g, '\\$&');
+  }
+
   function captureFocus() {
     const el = document.activeElement;
     if (!el || !view.contains(el)) return null;
-    const info = el.dataset.role ? { role: el.dataset.role } : (el.id ? { id: el.id } : null);
-    if (!info) return null;
-    info.start = null; info.end = null;
+    const attrs = [];
+    for (const key of FOCUS_ATTR_KEYS) {
+      const value = el.getAttribute(key);
+      if (value !== null) attrs.push('[' + key + '="' + focusQuote(value) + '"]');
+    }
+    const info = {
+      id: el.id || '',
+      attrSel: attrs.join(''),
+      rank: 0,
+      ordinal: -1,
+      tag: el.tagName,
+      type: String(el.type || '').toLowerCase(),
+      start: null,
+      end: null
+    };
+    if (!info.id && !info.attrSel) {
+      /* 裸控件（既没 id 也没 data 身份位）：按整页字段序列里的位次还原。 */
+      info.ordinal = Array.prototype.indexOf.call(view.querySelectorAll(FOCUS_FIELDS), el);
+      if (info.ordinal < 0) return null;
+    } else if (info.attrSel) {
+      const twins = view.querySelectorAll(info.attrSel);
+      if (twins.length > 1) info.rank = Array.prototype.indexOf.call(twins, el);
+    }
     try { info.start = el.selectionStart; info.end = el.selectionEnd; } catch (e) {}
     return info;
   }
 
+  function resolveFocus(info) {
+    let el = null;
+    if (info.id) {
+      const byId = document.getElementById(info.id);
+      if (byId && view.contains(byId)) el = byId;
+    }
+    if (!el && info.attrSel) {
+      let twins = [];
+      try { twins = Array.prototype.slice.call(view.querySelectorAll(info.attrSel)); } catch (e) { twins = []; }
+      el = twins.length === 1 ? twins[0] : twins[info.rank] || null;
+    }
+    if (!el && info.ordinal >= 0) {
+      const fields = view.querySelectorAll(FOCUS_FIELDS);
+      const guess = fields[info.ordinal];
+      /* 结构变了位次就会飘：标签和类型都对得上才认，否则宁可不还。 */
+      if (guess && guess.tagName === info.tag && String(guess.type || '').toLowerCase() === info.type) el = guess;
+    }
+    return el;
+  }
+
   function restoreFocus(info) {
     if (!info) return;
-    let el = null;
-    if (info.role) el = view.querySelector('[data-role="' + info.role + '"]');
-    else if (info.id) el = document.getElementById(info.id);
-    if (!el) return;
+    const el = resolveFocus(info);
+    if (!el || !view.contains(el) || el === document.activeElement) return;
     try { el.focus({ preventScroll: true }); } catch (e) { el.focus(); }
     if (info.start != null && el.setSelectionRange) {
       try { el.setSelectionRange(info.start, info.end); } catch (e) {}
@@ -5569,19 +5619,37 @@
     refreshServiceIssuesDom(svc);
   }
 
-  /* 记住弹窗里正在编辑的控件，重建后原样放回焦点与选区。 */
+  /* 记住弹窗里正在编辑的控件，重建后原样放回焦点与选区。
+     和 captureFocus 同理：属性组合仍撞车的（同一角色重复成排的账号框）要记下列号。 */
   function focusedModalField(host) {
     const el = document.activeElement;
     if (!el || !el.getAttribute || !host.contains(el)) return null;
-    const keys = ['data-role', 'data-field', 'data-id', 'data-index', 'data-ufield', 'data-right', 'data-action'];
+    const keys = ['data-role', 'data-field', 'data-id', 'data-index', 'data-ufield', 'data-right', 'data-action', 'data-kind', 'data-key'];
     if (!el.getAttribute('data-role') && !el.getAttribute('data-action')) return null;
     const sel = keys.filter(key => el.getAttribute(key) != null)
-      .map(key => '[' + key + '="' + el.getAttribute(key) + '"]').join('');
+      .map(key => '[' + key + '="' + focusQuote(el.getAttribute(key)) + '"]').join('');
+    if (!sel) return null;
+    const twins = host.querySelectorAll(sel);
     return {
       sel,
+      rank: twins.length > 1 ? Array.prototype.indexOf.call(twins, el) : 0,
       start: typeof el.selectionStart === 'number' ? el.selectionStart : null,
       end: typeof el.selectionEnd === 'number' ? el.selectionEnd : null
     };
+  }
+
+  function restoreModalField(host, keep) {
+    if (!keep) return;
+    let twins = [];
+    try { twins = Array.prototype.slice.call(host.querySelectorAll(keep.sel)); } catch (e) { twins = []; }
+    const next = twins.length === 1 ? twins[0] : twins[keep.rank] || null;
+    if (!next) return;
+    if (next !== document.activeElement) {
+      try { next.focus({ preventScroll: true }); } catch (e) { next.focus(); }
+    }
+    if (keep.start != null && next.setSelectionRange) {
+      try { next.setSelectionRange(keep.start, keep.end); } catch (e) {}
+    }
   }
 
   function refreshServiceConfigModal() {
@@ -5592,15 +5660,7 @@
     if (!svc) return;
     const keep = focusedModalField(host);
     host.innerHTML = Pages._serviceSplit(svc, state).more;
-    if (keep) {
-      const next = host.querySelector(keep.sel);
-      if (next) {
-        try { next.focus({ preventScroll: true }); } catch (e) { next.focus(); }
-        if (keep.start != null && next.setSelectionRange) {
-          try { next.setSelectionRange(keep.start, keep.end); } catch (e) {}
-        }
-      }
-    }
+    restoreModalField(host, keep);
     refreshServiceIssuesDom(svc);
   }
 
@@ -10251,7 +10311,7 @@
             errorTitle: '默认网卡保存失败',
             onSuccess: () => toast('默认网卡已设置', adapterLabel(activeAdapter(el.value)), 'ok')
           });
-        } else { render(); toast('默认网卡已设置', adapterLabel(activeAdapter(el.value)), 'ok'); }
+        } else { render({ preserveFocus: true }); toast('默认网卡已设置', adapterLabel(activeAdapter(el.value)), 'ok'); }
         break;
       }
       case 'setting-close-tray':
@@ -10291,15 +10351,15 @@
         renderNav();
         break;
       }
-      case 'binding-all': state.bindingShowAll = el.checked; render(); break;
+      case 'binding-all': state.bindingShowAll = el.checked; render({ preserveFocus: true }); break;
       case 'bind-netbios': state.bindNetbios = el.value; break;
-      case 'route-filter': state.routeFilter = el.value; state.listPage.routes = 1; render(); break;
-      case 'route-family': state.routeFamily = el.value; state.listPage.routes = 1; render(); break;
+      case 'route-filter': state.routeFilter = el.value; state.listPage.routes = 1; render({ preserveFocus: true }); break;
+      case 'route-family': state.routeFamily = el.value; state.listPage.routes = 1; render({ preserveFocus: true }); break;
       case 'mac-adapter':
         state.macAdapter = el.value;
         state.macInput = '';
         syncScanFieldsFromAdapter();
-        render();
+        render({ preserveFocus: true });
         break;
       case 'scan-strategy':
         state.scanStrategy = ['arp-icmp', 'arp', 'icmp'].includes(el.value) ? el.value : 'arp-icmp';
@@ -10307,7 +10367,7 @@
       case 'mac-immediate': state.macImmediate = el.checked; break;
       case 'bind-reboot': state.bindReboot = el.checked; break;
       case 'bind-keep': state.bindKeep = el.checked; break;
-      case 'port-proto': state.portProto = el.value; state.probePage.ports = 1; render(); break;
+      case 'port-proto': state.portProto = el.value; state.probePage.ports = 1; render({ preserveFocus: true }); break;
       case 'overview-adapter': {
         const value = el.value;
         state.throughputAdapter = value === 'all' || adapterList().some(a => a.id === value) ? value : 'all';
@@ -10320,8 +10380,8 @@
         render({ preserveFocus: true });
         break;
       }
-      case 'traffic-adapter': state.trafficAdapter = el.value; render(); break;
-      case 'capture-iface': state.captureIface = el.value; render(); break;
+      case 'traffic-adapter': state.trafficAdapter = el.value; render({ preserveFocus: true }); break;
+      case 'capture-iface': state.captureIface = el.value; render({ preserveFocus: true }); break;
       case 'route-search': break;
       default: break;
     }

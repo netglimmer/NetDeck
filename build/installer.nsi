@@ -9,10 +9,10 @@ SetCompressorDictSize 32
 !include "FileFunc.nsh"
 
 !ifndef VERSION
-  !define VERSION "2.9.14"
+  !define VERSION "2.9.15"
 !endif
 !ifndef OUTPUT_FILE
-  !define OUTPUT_FILE "../release/NetDeck-2.9.14-setup.exe"
+  !define OUTPUT_FILE "../release/NetDeck-2.9.15-setup.exe"
 !endif
 !ifndef APP_ICON
   !define APP_ICON "../netdeck/assets/netdeck.ico"

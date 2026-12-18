@@ -66,7 +66,7 @@ const WINDOWS_TESTS = ['ps-bridge-test.js', 'ps-ip-order-test.js'];
 /* Renderer smoke needs a real Electron binary. It joins the default run when
    one is present; NETDECK_TEST_UI=1 forces it (and fails if Electron is
    missing), NETDECK_TEST_UI=0 skips it. */
-const UI_TESTS = ['ui-smoke-test.js', 'client-loop-ui-test.js', 'http-share-ui-test.js', 'lanim-notify-ui-test.js', 'lanim-contacts-ui-test.js', 'lanim-collab-ui-test.js', 'ports-window-ui-test.js', 'nav-shell-ui-test.js', 'ops-ui-test.js', 'events-ui-test.js', 'speedtest-ui-test.js'];
+const UI_TESTS = ['ui-smoke-test.js', 'client-loop-ui-test.js', 'http-share-ui-test.js', 'lanim-notify-ui-test.js', 'lanim-contacts-ui-test.js', 'lanim-collab-ui-test.js', 'ports-window-ui-test.js', 'nav-shell-ui-test.js', 'ops-ui-test.js', 'events-ui-test.js', 'speedtest-ui-test.js', 'focus-identity-ui-test.js'];
 const ELECTRON = [process.env.IPOP_ELECTRON, '/tmp/el45/electron', '/tmp/el/electron']
   .filter(Boolean)
   .find(file => { try { return fs.statSync(file).isFile(); } catch { return false; } });

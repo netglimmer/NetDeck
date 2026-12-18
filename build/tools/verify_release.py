@@ -265,6 +265,46 @@ RELEASE_ASSERTIONS: dict[str, list[tuple[str, str, list[str]]]] = {
             'css-cost-test.js',
         ]),
     ],
+    '2.9.15': [
+        # 服务页每个配置框都是 data-role="svc-field"，旧 captureFocus 只记 role，
+        # preserveFocus 重绘后焦点必塌到第一个（共享目录）——用户表现为「点监听端口就跳走，端口改不了」。
+        # 交付包里必须读得到多属性身份 + 同身份列号 + 裸控件的字段序号兜底。
+        ('focus identity records every attribute that distinguishes a field', 'js/app.js', [
+            "const FOCUS_ATTR_KEYS = ['data-role', 'data-field', 'data-id', 'data-index', 'data-ufield',",
+            "const FOCUS_FIELDS = 'input:not([type=hidden]), select, textarea';",
+            'info.ordinal = Array.prototype.indexOf.call(view.querySelectorAll(FOCUS_FIELDS), el);',
+            'el = twins.length === 1 ? twins[0] : twins[info.rank] || null;',
+            'if (!el || !view.contains(el) || el === document.activeElement) return;',
+            "!if (info.role) el = view.querySelector('[data-role=\"'",
+        ]),
+        ('service config modal restores by column rank too', 'js/app.js', [
+            'rank: twins.length > 1 ? Array.prototype.indexOf.call(twins, el) : 0,',
+            'const next = twins.length === 1 ? twins[0] : twins[keep.rank] || null;',
+            'restoreModalField(host, keep);',
+        ]),
+        ('regression suite registers the focus identity sweep', '@build/tests/run-all.js', [
+            'focus-identity-ui-test.js',
+        ]),
+        ('focus sweep covers pages, services, modal and the real pointer gesture',
+         '@build/tests/focus-identity-ui-test.js', [
+            '22 个页面的输入框/下拉框重绘后焦点不跳走',
+            '17 个服务的配置区与配置弹窗焦点不跳走',
+            '鼠标点按「监听端口」后焦点仍留在端口框',
+            '页面侧扫到的控件够多（>=80）',
+            '弹窗侧扫到的控件够多（>=60 且覆盖 >=10 个服务）',
+            '下拉框/勾选框 change 触发的整页重绘也不抢焦点',
+            'change 路径扫到足够多的下拉框（>=5）',
+        ]),
+        # 同一轮里把只 render() 的字段 change 处理器也改成保焦点，否则切网卡/协议筛选时光标照丢。
+        # settings-adapter 与 svc-* 刻意不在此列：它们要落盘或重启监听，不能为了焦点去动状态。
+        ('field change handlers preserve focus', 'js/app.js', [
+            "case 'route-family': state.routeFamily = el.value; state.listPage.routes = 1; render({ preserveFocus: true }); break;",
+            "case 'port-proto': state.portProto = el.value; state.probePage.ports = 1; render({ preserveFocus: true }); break;",
+            "case 'traffic-adapter': state.trafficAdapter = el.value; render({ preserveFocus: true }); break;",
+            "case 'capture-iface': state.captureIface = el.value; render({ preserveFocus: true }); break;",
+            "} else { render({ preserveFocus: true }); toast('默认网卡已设置'",
+        ]),
+    ],
 }
 
 
